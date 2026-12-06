@@ -39,6 +39,7 @@ const priority = { type: 'string', enum: ['low', 'med', 'high'] };
 const refProps = {
   milestone_id: { type: 'string', description: 'Milestone id from get_project (project.milestones). Empty string removes it.' },
   blocked_by: { type: 'array', items: { type: 'string' }, description: 'Task ids this task is waiting on' },
+  files: { type: 'array', items: { type: 'string' }, description: 'Repo files this task touches or will touch (relative paths). The auditor starts from these.' },
 };
 const taskSchema = { type: 'object', properties: {
   title: { type: 'string' }, detail: { type: 'string' }, priority, agent: { type: 'string' }, ...refProps }, required: ['title'] };
@@ -47,6 +48,20 @@ function toApi({ milestone_id, blocked_by, ...rest }) {
   if (milestone_id !== undefined) rest.milestoneId = milestone_id;
   if (blocked_by !== undefined) rest.blockedBy = blocked_by;
   return rest;
+}
+
+async function waitForPlan(projectId) {
+  const end = Date.now() + WAIT_MS;
+  while (Date.now() < end) {
+    await sleep(POLL_MS);
+    let r;
+    try { r = await api('GET', `/api/projects/${projectId}/plan`); } catch (e) {
+      if (/not found/.test(e.message)) throw e;
+      continue; // the board may be restarting
+    }
+    if (r.approval.canBuild) return { approved: true, message: 'The owner approved the plan. Break it into milestones and tasks, then start.' };
+  }
+  return { approved: false, message: 'Not approved yet. Stop here. Check get_project later (approval.canBuild).' };
 }
 
 async function waitForAnswer(projectId, noteId) {
@@ -87,9 +102,21 @@ const tools = {
     run: (a) => api('POST', '/api/projects', a),
   },
   get_project: {
-    description: 'Read one project: its tasks, milestones, the owner\'s notes and directives, answers to your questions and recent activity. Call this before starting work and between tasks. If status is "paused" or "archived", stop work and tell the user.',
+    description: 'Read one project: its plan, tasks, milestones, the owner\'s notes and directives, answers to your questions and recent activity. The approval field says whether you may build now (canBuild) and how finished tasks are handled. Call this before starting work and between tasks. If status is "paused" or "archived", stop work and tell the user.',
     inputSchema: { type: 'object', properties: { project_id: { type: 'string' } }, required: ['project_id'] },
     run: (a) => api('GET', `/api/projects/${a.project_id}`),
+  },
+  set_plan: {
+    description: 'Write or update the project plan that the owner reads on the project page and the auditor reads before auditing. Keep it short, plain and in markdown. overview: what the project is and who it is for, a few lines. architecture: how it is built (parts, data flow, key choices), short. repo_map: a short table or list of the main folders and files and what each is for. If the project has no plan, write one before you create milestones and tasks. If one exists, send only the parts that changed. The plan may need the owner\'s approval first (see approval in get_project). Set wait to true to wait for approval.',
+    inputSchema: { type: 'object', properties: { project_id: { type: 'string' },
+      overview: { type: 'string' }, architecture: { type: 'string' }, repo_map: { type: 'string' },
+      wait: { type: 'boolean', description: 'If the plan needs approval, wait up to about 10 minutes for the owner' } }, required: ['project_id'] },
+    run: async ({ project_id, repo_map, wait, ...rest }) => {
+      const body = { ...rest }; if (repo_map !== undefined) body.repoMap = repo_map;
+      const r = await api('PUT', `/api/projects/${project_id}/plan`, body);
+      if (r.approval.canBuild) return { ...r, message: 'Plan saved. You can break it into milestones and tasks and start.' };
+      return wait ? { ...r, ...(await waitForPlan(project_id)) } : { ...r, message: r.approval.message };
+    },
   },
   add_tasks: {
     description: 'Add one or more tasks to a project.',
@@ -165,7 +192,9 @@ const INSTRUCTIONS = `CoLoop is the owner's project board. Keep it current as yo
 5. Post short plain-language updates with post_update, with task_id on long tasks so they do not look stale.
 6. Use ask_owner for decisions only the owner can make. Add wait: true if you cannot continue without the answer.
 7. Use add_milestone and milestone_id to group larger work, and blocked_by when one task waits on another.
-8. Audits: if the owner asks you to audit something ("Audit CoLoop request a_xxx"), call get_audit_request, inspect the folder it names yourself (read the code, run the tests), then call submit_audit with a verdict, findings with file and line, and what you checked. Do not change the project's files while auditing.`;
+8. Audits: if the owner asks you to audit something ("Audit CoLoop request a_xxx"), call get_audit_request, inspect the folder it names yourself (read the code, run the tests), then call submit_audit with a verdict, findings with file and line, and what you checked. Do not change the project's files while auditing. The audit request includes the project plan: use it and each task's files as a map of where to look, then verify against the real code. A plan that does not match the code is a finding.
+9. Plan: get_project shows the plan and an approval field. If the project has no plan, write one first with set_plan (short and plain: overview, architecture, repo map), then add milestones and tasks to match. If a plan exists, read it and update it with set_plan when the design changes. Do not rewrite it from scratch. If approval.canBuild is false the owner has not approved the plan yet: do not claim or start tasks, tell the user, and use set_plan or ask_owner with wait: true to wait. Set files on tasks (the repo files they touch) so audits can start there.
+10. If approval.taskDone is hands-on, finished tasks always go to review and the owner approves them, even if you send done. If it is yolo, you may move finished tasks straight to done.`;
 
 function reply(id, result) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n'); }
 function fail(id, code, message) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }) + '\n'); }

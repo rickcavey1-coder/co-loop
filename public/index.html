@@ -198,6 +198,45 @@ code.cmd.block{white-space:pre-wrap}
 .switch:disabled{opacity:.45;cursor:default}
 .kv{display:grid;grid-template-columns:130px 1fr;gap:12px;align-items:baseline}
 .kv>span:last-child{overflow-wrap:anywhere}
+/* plan, tabs, roadmap */
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:0 0 18px;overflow-x:auto;overflow-y:hidden}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);padding:9px 14px;cursor:pointer;font-size:13.5px;white-space:nowrap;display:flex;align-items:center;gap:7px;margin-bottom:-1px}
+.tabs button:hover{color:var(--text)}
+.tabs button.on{color:var(--text);border-bottom-color:var(--sand)}
+.tabs .dot2{width:7px;height:7px;border-radius:50%;background:var(--orange)}
+.stack.wide{max-width:980px}
+.md{padding:16px 18px;font-size:13.5px;color:#cfcbc2;overflow-wrap:anywhere}
+.md>*:first-child{margin-top:0}
+.md>*:last-child{margin-bottom:0}
+.md h3,.md h4,.md h5,.md h6{margin:18px 0 6px;font-weight:500;color:var(--text)}
+.md h3{font-size:17px}.md h4{font-size:15px}.md h5,.md h6{font-size:13.5px}
+.md p{margin:8px 0}
+.md ul,.md ol{margin:8px 0;padding-left:22px}
+.md li{margin:3px 0}
+.md hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+.md code{font:12px var(--mono);background:#141414;border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:var(--sand)}
+.md pre{font:12px/1.5 var(--mono);background:#141414;border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow:auto;margin:10px 0;color:#cfcbc2;white-space:pre}
+.md table{border-collapse:collapse;margin:10px 0;display:block;overflow:auto;font-size:12.5px}
+.md th,.md td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+.md th{background:var(--panel2);font-weight:500}
+.md a{color:var(--sand);text-decoration:underline}
+.hist details{border-bottom:1px solid var(--line);padding:8px 0}
+.hist summary{cursor:pointer;font-size:13px}
+.ms{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);margin-bottom:12px;overflow:hidden}
+.ms>header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.ms>header h4{margin:0;font-size:14.5px;font-weight:500;flex:1;min-width:0;overflow-wrap:anywhere}
+.ms>header .bar{flex:none;width:120px}
+.rt{display:flex;align-items:center;gap:10px;padding:8px 16px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
+.rt:last-child{border-bottom:0}
+.rt:hover{background:var(--panel2)}
+.rt .tx{flex:1;min-width:0;overflow-wrap:anywhere}
+.rt.done .tx{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--dim)}
+.tick{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--line2);flex:none;display:grid;place-items:center}
+.tick.done{background:var(--green);border-color:var(--green)}
+.tick.done::after{content:'';width:4px;height:8px;border:solid #141414;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.tick.review{border-color:var(--sand)}
+.tick.doing{border-color:var(--sand);background:radial-gradient(circle,var(--sand) 35%,transparent 40%)}
+.tick.blocked{border-color:var(--red)}
 /* modal */
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;z-index:50}
 .modal .box{width:min(560px,92vw);max-height:90vh;overflow:auto;border:1px solid var(--line2);border-radius:14px;background:var(--panel);padding:20px;display:flex;flex-direction:column;gap:12px}
@@ -251,7 +290,7 @@ const AGENTS = [
     code:(p,env)=>`openclaw mcp add coloop --command node --arg "${p}" ${flags(env,'--env')}`.trim(), docs:'https://docs.openclaw.ai/tools/mcp'},
 ];
 const SNIPPET = `## CoLoop
-This project is tracked on CoLoop (MCP server "coloop"). At the start of a session call list_projects and use the project whose folder matches this repo (create it with a task breakdown and this folder if missing). Call get_project before each task, act on open notes and directives first and fold each one. Call claim_task before working on a task, and pick another if someone else holds it. Move tasks as you work, and when moving one to review add a short summary and links. Post short updates (with task_id on long tasks). Use ask_owner for decisions only the owner can make, with wait: true if you cannot continue without the answer. Group larger work with add_milestone and milestone_id, and mark dependencies with blocked_by. If the project is paused or archived, stop and say so.`;
+This project is tracked on CoLoop (MCP server "coloop"). At the start of a session call list_projects and use the project whose folder matches this repo (create it with a task breakdown and this folder if missing). Call get_project before each task, act on open notes and directives first and fold each one. Call claim_task before working on a task, and pick another if someone else holds it. Move tasks as you work, and when moving one to review add a short summary and links. Post short updates (with task_id on long tasks). Use ask_owner for decisions only the owner can make, with wait: true if you cannot continue without the answer. Group larger work with add_milestone and milestone_id, and mark dependencies with blocked_by. If the project has no plan, write one first with set_plan (a short overview, architecture and repo map), then break it into milestones and tasks. If get_project says approval.canBuild is false, do not build until the owner approves the plan. Set files on each task so auditors know where to look. If the project is paused or archived, stop and say so.`;
 let info = null;
 let openAgent = 'claude';
 const COLS = [['todo','To do'],['doing','Doing'],['done','Done'],['blocked','Blocked']];
@@ -270,6 +309,8 @@ const openCols = new Set(); // board columns the owner has expanded
 const blank = () => ({q:'',status:'',priority:'',blocked:false});
 let homeF = blank(), boardF = blank(), boardFor = '';
 let seenNeeds = null;
+let projTab = 'board', pendingTab = '';
+let welcomeOpen = false, welcomeShown = false, welcomeAgent = 'claude', welcomePick = null;
 let stream = null, askingToken = false;
 
 const $ = (s, r=document) => r.querySelector(s);
@@ -330,11 +371,13 @@ function presence(p){
   if (!p.lastAgentAt) return '';
   return within(p.lastAgentAt, ACTIVE_MS) ? '<span class="meta on">Active now</span>' : `<span class="meta" title="${fmt(p.lastAgentAt)}">Last seen ${ago(p.lastAgentAt)}</span>`;
 }
+const planPending = p => !!p.plan && p.plan.status==='draft' && ((S.settings||{}).approval||{}).planStart==='hands-on';
 function needsYou(){
   const qs = S.notes.filter(n=>n.from==='agent' && n.status==='open' && inLive(n));
   const rv = S.tasks.filter(t=>(t.status==='review' || t.status==='blocked') && inLive(t));
   const st = S.tasks.filter(t=>isStale(t) && inLive(t));
-  return {qs, rv, st, count: qs.length+rv.length+st.length};
+  const pl = S.projects.filter(p=>p.status!=='archived' && planPending(p));
+  return {qs, rv, st, pl, count: qs.length+rv.length+st.length+pl.length};
 }
 function route(){
   const h=location.hash.slice(1)||'/'; const m=h.match(/^\/p\/(\w+)/);
@@ -351,9 +394,10 @@ async function load(){
   document.title = (n.count ? `(${n.count}) ` : '') + 'CoLoop';
   browserNotify(n);
   render();
+  if (S.settings && !S.settings.onboarded && !welcomeShown) openWelcome();
 }
 function browserNotify(n){
-  const items = [...n.qs.map(q=>[q.id, `${q.actor} asks: ${q.body}`]), ...n.rv.map(t=>[t.id+t.status, `${t.status==='review'?'Ready for your check':'Blocked'}: ${t.title}`])];
+  const items = [...n.pl.map(p=>['plan'+p.id+p.plan.version, `Plan to approve: ${p.name}`]), ...n.qs.map(q=>[q.id, `${q.actor} asks: ${q.body}`]), ...n.rv.map(t=>[t.id+t.status, `${t.status==='review'?'Ready for your check':'Blocked'}: ${t.title}`])];
   if (seenNeeds && document.hidden && window.Notification && Notification.permission==='granted')
     items.filter(([k])=>!seenNeeds.has(k)).slice(0,3).forEach(([k,body])=>new Notification('CoLoop',{body,tag:k}));
   seenNeeds = new Set(items.map(x=>x[0]));
@@ -501,18 +545,25 @@ function checkItem(t){
     <div>${esc(t.title)}</div>${t.detail?`<div class="meta" style="white-space:pre-wrap">${esc(t.detail)}</div>`:''}${t.status==='review'?reviewInfo(t):''}
     <div class="row">${actions}<button class="btn ghost sm" onclick="location.hash='#/p/${t.projectId}'">Open project</button></div></div>`;
 }
+function planItem(p){
+  const full = p.plan.overview || '';
+  const o = full.replace(/[#*`>|]/g,'').replace(/\s+/g,' ').trim().slice(0,240);
+  return `<div class="item"><div class="row"><span class="pill q">plan to approve</span><span class="meta">${esc(p.name)} · ${esc(who(p.plan.updatedBy))} · ${ago(p.plan.updatedAt)}</span></div>
+    ${o?`<div class="meta" style="white-space:pre-wrap">${esc(o)}${full.length>240?'...':''}</div>`:''}
+    <div class="row"><button class="btn sand sm" onclick="approvePlan('${p.id}')">Approve plan</button><button class="btn sm" onclick="reviewPlan('${p.id}')">Review plan</button></div></div>`;
+}
 function renderNeeds(){
   $('#crumb').textContent = '00 / Needs you';
-  const {qs, rv, st} = needsYou();
+  const {qs, rv, st, pl} = needsYou();
   $('#view').innerHTML = `
     <h1>Needs <em>you.</em></h1>
-    <p class="sub">Questions from your agents, work waiting for your check and tasks that have gone quiet.</p>
+    <p class="sub">Questions from your agents, plans and finished work to approve, and tasks that have gone quiet.</p>
     <div class="grid2">
       <section class="card"><header><h3>Questions</h3><span class="mono">${qs.length} OPEN</span></header>
         ${qs.map(questionItem).join('')||'<div class="empty">No open questions.</div>'}
       </section>
-      <section class="card"><header><h3>Waiting for your check</h3><span class="mono">${rv.length+st.length}</span></header>
-        ${[...rv,...st].map(checkItem).join('')||'<div class="empty">Nothing to check.</div>'}
+      <section class="card"><header><h3>Waiting for your check</h3><span class="mono">${rv.length+st.length+pl.length}</span></header>
+        ${[...pl.map(planItem),...[...rv,...st].map(checkItem)].join('')||'<div class="empty">Nothing to check.</div>'}
       </section>
     </div>`;
 }
@@ -525,7 +576,7 @@ function renderDigest(){
     const mine = x => x.projectId===p.id, ts = tasksOf(p.id);
     const done = ts.filter(t=>t.status==='done' && within(t.statusAt,DAY)).map(t=>t.title);
     const blocked = ts.filter(t=>t.status==='blocked' && within(t.statusAt,DAY)).map(t=>t.title);
-    const needs = [...n.qs.filter(mine).map(q=>'Answer: '+q.body), ...n.rv.filter(mine).map(t=>(t.status==='review'?'Check: ':'Unblock: ')+t.title), ...n.st.filter(mine).map(t=>'Gone quiet: '+t.title)];
+    const needs = [...n.pl.filter(x=>x.id===p.id).map(()=>'Approve the plan'), ...n.qs.filter(mine).map(q=>'Answer: '+q.body), ...n.rv.filter(mine).map(t=>(t.status==='review'?'Check: ':'Unblock: ')+t.title), ...n.st.filter(mine).map(t=>'Gone quiet: '+t.title)];
     const asked = S.notes.filter(q=>mine(q) && q.from==='agent' && within(q.createdAt,DAY)).map(q=>q.body+(q.status==='open'?'':' (answered)'));
     if (!done.length && !blocked.length && !needs.length && !asked.length) return '';
     return `<section class="card"><header><h3><a href="#/p/${p.id}">${esc(p.name)}</a></h3><span class="mono">${done.length} DONE</span></header>
@@ -623,6 +674,7 @@ function renderSettings(){
   if (!info){ $('#view').innerHTML = head+'<div class="empty">Loading.</div>'; loadInfo(); return; }
   $('#view').innerHTML = `${head}
     <div class="stack">
+      ${approvalCard()}
       ${agentsCard()}
       ${startupCard()}
       <section class="card"><header><h3>Backups</h3></header>
@@ -649,7 +701,7 @@ function taskCard(t){
     ${t.status==='doing'?`<div class="pbar" title="${pctOf(t)}% done"><span class="track"><span class="fill" style="width:${pctOf(t)}%"></span></span><span class="pct">${pctOf(t)}%</span></div>`:''}
     ${t.status==='review'?reviewInfo(t):''}
     ${waits.length?`<div class="wait">Waiting on ${esc(waits.map(x=>x.title).join(', '))}</div>`:''}
-    <div class="row">${t.status==='review'?'<span class="pill">to approve</span>':''}${t.priority!=='med'?`<span class="pill ${t.priority}">${t.priority}</span>`:''}${isStale(t)?'<span class="pill stale">stale</span>':''}${auditsOf(t.id).slice(-1).map(auditPill).join('')}${ms?`<span class="meta">${esc(ms.title)}</span>`:''}<span class="by">${agent?avatar(agent):''}${t.claimedAt&&t.status!=='done'?`<span class="meta" title="Claimed ${fmt(t.claimedAt)}">claimed</span>`:''}</span></div>
+    <div class="row">${t.status==='review'?'<span class="pill">to approve</span>':''}${t.priority!=='med'?`<span class="pill ${t.priority}">${t.priority}</span>`:''}${isStale(t)?'<span class="pill stale">stale</span>':''}${auditsOf(t.id).slice(-1).map(auditPill).join('')}${ms?`<span class="meta">${esc(ms.title)}</span>`:''}${(t.files||[]).length?`<span class="meta" title="${esc(t.files.join('\n'))}">${t.files.length} file${t.files.length===1?'':'s'}</span>`:''}<span class="by">${agent?avatar(agent):''}${t.claimedAt&&t.status!=='done'?`<span class="meta" title="Claimed ${fmt(t.claimedAt)}">claimed</span>`:''}</span></div>
     ${t.status==='review'?`<div class="row acts">${reviewButtons(t.id)}</div>`:''}
   </div>`;
 }
@@ -739,7 +791,8 @@ function boardHtml(pid){
 function renderProject(id){
   const p = proj(id);
   if (!p){ $('#crumb').textContent='00 / Project'; $('#view').innerHTML = '<div class="empty">Project not found. It may be in Trash.</div>'; return; }
-  if (boardFor!==id){ boardF = blank(); boardFor = id; }
+  if (boardFor!==id){ boardF = blank(); boardFor = id; projTab = 'board'; }
+  if (pendingTab){ projTab = pendingTab; pendingTab = ''; }
   const idx = S.projects.indexOf(p)+1;
   $('#crumb').textContent = `${String(idx).padStart(2,'0')} / ${p.name}`;
   const g = progress(id);
@@ -761,7 +814,8 @@ function renderProject(id){
     ${p.status==='paused'?'<div class="banner">Paused. Agents cannot change this project until you resume it. They can still post updates and ask questions.</div>':''}
     ${p.status==='archived'?'<div class="banner">Archived. Hidden from the overview, and agents cannot change it.</div>':''}
     <div class="prog"><div class="bar"><i style="width:${g.pct}%"></i></div><span class="meta">${g.d} of ${g.n} done · ${g.pct}%</span></div>
-    ${filterBar('board', COLS)}
+    ${projTab==='plan'?'':planBanner(p)}${tabsHtml(p)}
+    ${projTab==='plan'?planTab(p):projTab==='roadmap'?roadmapTab(p):`${filterBar('board', COLS)}
     <div class="row" style="margin-bottom:12px"><button class="btn sm" onclick="addMilestone('${id}')">+ Milestone</button><button class="btn sand sm" onclick="newTask('${id}')">+ Task</button>${hasMs?`<button class="btn sm" onclick="groupByMs=!groupByMs;redraw()">${groupByMs?'Show one board':'Group by milestone'}</button>`:''}</div>
     <div id="boardBox">${boardHtml(id)}</div>
     ${p.status==='done'||(S.audits||[]).some(a=>a.projectId===id&&!a.taskId&&a.status!=='cancelled')?(()=>{ const mine=(S.audits||[]).filter(a=>a.projectId===id&&!a.taskId&&a.status!=='cancelled').reverse();
@@ -778,7 +832,7 @@ function renderProject(id){
       <section class="card"><header><h3>Activity</h3><span class="mono">${evs.length} EVENTS</span></header>
         <div class="feed">${evs.map(e=>evRow(e,false)).join('')||'<div class="empty">Quiet so far.</div>'}</div>
       </section>
-    </div>`;
+    </div>`}`;
 }
 function noteRow(n){
   const q = n.kind==='question';
@@ -792,6 +846,153 @@ function noteRow(n){
     ${q&&n.status==='open'?`<textarea class="in" id="ans_${n.id}" placeholder="Your answer"></textarea><div class="row"><button class="btn sand sm" onclick="answer('${n.id}')">Send answer</button></div>`:''}
     ${!q&&n.status==='open'?`<div class="row"><button class="btn ghost sm" onclick="foldNote('${n.id}')">Mark folded</button><button class="btn ghost sm" onclick="delNote('${n.id}')">Withdraw</button></div>`:''}
   </div>`;
+}
+
+/* small safe markdown: headings, lists, tables, code, bold, links. Everything is escaped first. */
+const mdInline = s => esc(s).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');
+function md(src){
+  const L = String(src||'').replace(/\r/g,'').split('\n'); let out = '', i = 0;
+  const cells = l => l.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(c=>c.trim());
+  const isRow = l => /^\s*\|.*\|\s*$/.test(l);
+  const isSep = l => isRow(l) && /^[\s|:-]+$/.test(l) && l.includes('-');
+  const isHr = l => /^\s*(-{3,}|\*{3,})\s*$/.test(l);
+  const item = l => l.match(/^\s*([-*+]|\d+[.)])\s+(.*)$/);
+  const special = l => /^```/.test(l) || /^#{1,4}\s/.test(l) || isHr(l) || !!item(l) || isRow(l);
+  while (i < L.length){
+    const l = L[i];
+    if (!l.trim()){ i++; continue; }
+    if (/^```/.test(l)){ const b = []; i++; while (i<L.length && !/^```/.test(L[i])) b.push(L[i++]); i++; out += `<pre>${esc(b.join('\n'))}</pre>`; continue; }
+    if (isHr(l)){ out += '<hr>'; i++; continue; }
+    let m = l.match(/^(#{1,4})\s+(.*)$/);
+    if (m){ const n = m[1].length+2; out += `<h${n}>${mdInline(m[2])}</h${n}>`; i++; continue; }
+    if (isRow(l) && i+1<L.length && isSep(L[i+1])){
+      const head = cells(l); i += 2; const rows = [];
+      while (i<L.length && isRow(L[i])) rows.push(cells(L[i++]));
+      out += `<table><thead><tr>${head.map(c=>`<th>${mdInline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${mdInline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`; continue;
+    }
+    if ((m = item(l))){
+      const tag = /\d/.test(m[1]) ? 'ol' : 'ul', items = [];
+      while (i<L.length && (m = item(L[i]))){ items.push(m[2]); i++; }
+      out += `<${tag}>${items.map(x=>`<li>${mdInline(x)}</li>`).join('')}</${tag}>`; continue;
+    }
+    const p = [];
+    while (i<L.length && L[i].trim() && !special(L[i])) p.push(L[i++]);
+    if (!p.length) p.push(L[i++]);
+    out += `<p>${mdInline(p.join(' '))}</p>`;
+  }
+  return out;
+}
+
+/* plan: overview, architecture and repo map written by the agent, approved by you */
+function planBanner(p){
+  if (!planPending(p)) return '';
+  return `<div class="banner" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="flex:1;min-width:200px">The agent wrote a plan. It will not start building until you approve it.</span><button class="btn sand sm" onclick="projTab='plan';redraw()">Review plan</button></div>`;
+}
+function tabsHtml(p){
+  const attn = planPending(p) || (p.plan && p.plan.version > p.plan.seenVersion);
+  const t = (k,l,dot) => `<button class="${projTab===k?'on':''}" onclick="projTab='${k}';redraw()">${l}${dot?'<span class="dot2" title="Needs a look"></span>':''}</button>`;
+  return `<div class="tabs">${t('board','Board')}${t('plan','Overview and architecture',attn)}${t('roadmap','Roadmap')}</div>`;
+}
+function planTab(p){
+  const pl = p.plan, id = p.id;
+  if (!pl) return `<section class="card"><div class="empty">No plan yet.<br>When an agent starts on this project it writes a short plan here first. You can also write one yourself.<div class="row" style="justify-content:center;margin-top:14px"><button class="btn sand sm" onclick="editPlan('${id}')">Write the plan</button></div></div></section>`;
+  const changed = pl.version > pl.seenVersion, draft = pl.status==='draft', hist = pl.history||[];
+  const part = (title, text, none) => `<section class="card"><header><h3>${title}</h3></header>${(text||'').trim()?`<div class="md">${md(text)}</div>`:`<div class="empty">${none}</div>`}</section>`;
+  const approved = !draft && pl.approvedAt ? ` · approved ${fmt(pl.approvedAt)}${pl.approvedBy && pl.approvedBy!=='me' ? ` (${esc(pl.approvedBy)})` : ''}` : '';
+  return `<div class="stack wide">
+    <section class="card"><div class="item">
+      <div class="row"><span class="pill ${draft?'q':'active'}">${draft?'waiting for approval':'approved'}</span>${changed?`<span class="pill notes">${pl.version===1?'new':'changed'}</span>`:''}<span class="meta">Version ${pl.version} · ${esc(who(pl.updatedBy))} · ${fmt(pl.updatedAt)}${approved}</span></div>
+      ${draft&&planPending(p)?'<div class="meta">Agents will not start building until you approve.</div>':''}
+      <div class="row">${draft?`<button class="btn sand sm" onclick="approvePlan('${id}')">Approve plan</button><button class="btn sm" onclick="planChanges('${id}')">Request changes</button>`:''}<button class="btn sm" onclick="editPlan('${id}')">Edit</button>${hist.length?`<button class="btn sm" onclick="planHistory('${id}')">Earlier versions (${hist.length})</button>`:''}${changed?`<button class="btn ghost sm" onclick="planSeen('${id}')">Mark as seen</button>`:''}</div>
+    </div></section>
+    ${part('Overview', pl.overview, 'No overview yet.')}
+    ${part('Architecture', pl.architecture, 'No architecture notes yet.')}
+    ${part('Repo map', pl.repoMap, 'No repo map yet. Auditors use it to find the right files.')}
+  </div>`;
+}
+const approvePlan = async id => { if (await api('POST',`/api/projects/${id}/plan/approve`,{})){ toast('Plan approved. Agents can start building.'); load(); } };
+const planSeen = async id => { if (await api('POST',`/api/projects/${id}/plan/seen`,{})) load(); };
+function reviewPlan(id){ pendingTab = 'plan'; if (location.hash==='#/p/'+id) redraw(); else location.hash = '#/p/'+id; }
+async function planChanges(id){
+  const v = await ask('What should change in the plan?',{input:true,ok:'Send',placeholder:'The agent gets this as a directive and updates the plan.'});
+  if (v && v.trim() && await api('POST',`/api/projects/${id}/notes`,{kind:'directive',body:'Plan changes: '+v.trim()})) toast('Sent to the agent');
+}
+function editPlan(id){
+  const p = proj(id), pl = p.plan || {overview:'',architecture:'',repoMap:''};
+  modal(`<h3>${p.plan?'Edit plan':'Write the plan'}</h3>
+    <div class="meta">Plain text or simple markdown: headings, lists, tables and code.${p.plan&&p.plan.status==='draft'?' Saving counts as your approval.':''}</div>
+    <label>Overview<textarea class="in" id="pl_overview" rows="6">${esc(pl.overview)}</textarea></label>
+    <label>Architecture<textarea class="in" id="pl_architecture" rows="6">${esc(pl.architecture)}</textarea></label>
+    <label>Repo map<textarea class="in" id="pl_repoMap" rows="5" placeholder="Key folders and files, one line each">${esc(pl.repoMap)}</textarea></label>
+    <div class="row" style="justify-content:flex-end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn sand" onclick="savePlan('${id}')">Save</button></div>`);
+}
+async function savePlan(id){
+  const body = {overview:$('#pl_overview').value, architecture:$('#pl_architecture').value, repoMap:$('#pl_repoMap').value};
+  if (!body.overview.trim() && !body.architecture.trim() && !body.repoMap.trim()) return $('#pl_overview').focus();
+  if (await api('PUT',`/api/projects/${id}/plan`,body)){ closeModal(); load(); toast('Plan saved'); }
+}
+function planHistory(id){
+  const pl = proj(id).plan, names = {overview:'Overview',architecture:'Architecture',repoMap:'Repo map'};
+  const rows = [...(pl.history||[])].reverse().map(h=>`<details><summary>Version ${h.version} · ${esc(who(h.by))} · ${fmt(h.at)}</summary>${Object.keys(names).map(k=>(h[k]||'').trim()?`<div class="meta" style="margin-top:8px">${names[k]}</div><div class="md" style="padding:4px 0">${md(h[k])}</div>`:'').join('')}</details>`).join('');
+  modal(`<h3>Earlier versions</h3><div class="meta">Before the current version (${pl.version}).</div><div class="hist">${rows}</div><div class="row" style="justify-content:flex-end"><button class="btn" onclick="closeModal()">Close</button></div>`);
+}
+
+/* roadmap: built from the real milestones and tasks, so it ticks itself as work moves */
+function roadmapTab(p){
+  const ts = tasksOf(p.id), ms = [...(p.milestones||[])].sort((a,b)=>a.order-b.order);
+  const groups = ms.map(m=>({title:m.title, tasks:ts.filter(t=>t.milestoneId===m.id)}));
+  const loose = ts.filter(t=>!ms.some(m=>m.id===t.milestoneId));
+  if (loose.length) groups.push({title: ms.length ? 'No milestone' : 'Tasks', tasks: loose});
+  if (!groups.length) return '<section class="card"><div class="empty">Nothing planned yet.<br>The agent breaks the plan into milestones and tasks. They show up here and tick off as work gets done.</div></section>';
+  const row = t => {
+    const agent = t.agent || (t.createdBy==='me' ? '' : t.createdBy);
+    const tag = t.status==='doing' ? `<span class="meta">${pctOf(t)}%</span>` : t.status==='review' ? '<span class="pill">to approve</span>' : t.status==='blocked' ? '<span class="pill blocked">blocked</span>' : '';
+    return `<div class="rt ${t.status}" onclick="editTask('${t.id}')"><span class="tick ${t.status}"></span><span class="tx">${esc(t.title)}</span>${tag}${agent?avatar(agent):''}</div>`;
+  };
+  const grp = gr => {
+    const n = gr.tasks.length, d = gr.tasks.filter(t=>t.status==='done').length, pct = n ? Math.round(d/n*100) : 0;
+    return `<section class="ms"><header><span class="tick ${n&&d===n?'done':''}"></span><h4>${esc(gr.title)}</h4><div class="bar"><i style="width:${pct}%"></i></div><span class="meta">${d} of ${n}</span></header>${gr.tasks.map(row).join('') || '<div class="rt" style="cursor:default"><span class="meta">No tasks yet.</span></div>'}</section>`;
+  };
+  return `<div class="stack wide">${groups.map(grp).join('')}</div>`;
+}
+
+/* approval gate */
+const GATES = {
+  planStart: {title:'Plan and project start', yolo:'Agents start building right away. Their plans are approved for you.', hands:'Agents write a plan and wait for your approval before they build.'},
+  taskDone: {title:'Task done', yolo:'Agents mark tasks done on their own.', hands:'Finished tasks wait in Done until you approve them.'},
+};
+const gateControl = (key, cur, fn) => `<div class="kinds" role="group" aria-label="${esc(GATES[key].title)}">${[['yolo','YOLO Mode'],['hands-on','Hands-On Mode']].map(([v,l])=>`<button class="${cur===v?'on':''}" aria-pressed="${cur===v}" onclick="${fn}('${key}','${v}')">${l}</button>`).join('')}</div>`;
+const gateRows = (cur, fn) => ['planStart','taskDone'].map(k=>`<div class="item"><div class="row" style="justify-content:space-between"><b>${GATES[k].title}</b>${gateControl(k,cur[k],fn)}</div><div class="meta">${GATES[k][cur[k]==='yolo'?'yolo':'hands']}</div></div>`).join('');
+const approvalCard = () => `<section class="card"><header><h3>Approval gate</h3></header>${gateRows(S.settings.approval,'setGate')}</section>`;
+async function setGate(key, v){
+  if (!await api('POST','/api/settings',{approval:{[key]:v}})) return;
+  S.settings.approval[key] = v; toast(`${GATES[key].title}: ${v==='yolo'?'YOLO Mode':'Hands-On Mode'}`); load();
+}
+
+/* first start: pick the two gates and connect an agent */
+async function openWelcome(){
+  welcomeShown = true;
+  if (!info){ const r = await api('GET','/api/info'); if (!r) return; info = r; }
+  welcomePick = {...S.settings.approval};
+  welcome();
+}
+function welcome(){
+  welcomeOpen = true;
+  const x = AGENTS.find(a=>a.id===welcomeAgent) || AGENTS[0];
+  modal(`<h3>Welcome to CoLoop</h3>
+    <div class="meta">Choose how much you want to approve. You can change this any time in Settings.</div>
+    <div class="card">${gateRows(welcomePick,'pickGate')}</div>
+    <div><b>Connect an agent</b> <span class="meta">optional, you can do it later</span></div>
+    <select class="in" aria-label="Agent" onchange="welcomeAgent=this.value;welcome()">${AGENTS.map(a=>`<option value="${a.id}" ${a.id===x.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select>
+    <div class="meta">${esc(x.how)}</div>
+    <code class="cmd block" onclick="copy(agentCode('${x.id}'))" title="Click to copy">${esc(agentCode(x.id))}</code>
+    <div class="row">${(info.connectable||[]).includes(x.id)?`<button class="btn sm sand" id="cn_${x.id}" onclick="connectAgent('${x.id}')">Connect in one click</button>`:''}<button class="btn sm" onclick="copy(agentCode('${x.id}'))">Copy</button></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn sand" onclick="finishWelcome()">Start using CoLoop</button></div>`);
+}
+const pickGate = (k,v) => { welcomePick[k] = v; welcome(); };
+async function finishWelcome(){
+  welcomeOpen = false; $('#layer').innerHTML = '';
+  if (await api('POST','/api/settings',{approval:welcomePick, onboarded:true})){ toast('Saved. You can change this in Settings.'); load(); }
 }
 
 /* actions */
@@ -886,6 +1087,7 @@ function editTask(id){
     <div class="two"><label>Status<select class="in" id="et_status">${COLS.map(([k,l])=>k==='done'&&t.status==='review'?`<option value="review" selected>Done, to approve</option><option value="done">Done, approved</option>`:`<option value="${k}" ${t.status===k?'selected':''}>${l}</option>`).join('')}</select></label>
     <label>Priority<select class="in" id="et_pri">${['low','med','high'].map(k=>`<option ${t.priority===k?'selected':''}>${k}</option>`).join('')}</select></label></div>
     ${(p.milestones||[]).length?`<label>Milestone<select class="in" id="et_ms"><option value="">None</option>${p.milestones.map(m=>`<option value="${m.id}" ${t.milestoneId===m.id?'selected':''}>${esc(m.title)}</option>`).join('')}</select></label>`:''}
+    <label>Files (one per line, optional)<textarea class="in" id="et_files" rows="2" placeholder="src/api.js">${esc((t.files||[]).join('\n'))}</textarea></label>
     ${others.length?`<label>Waits on</label><div class="deps">${others.map(x=>`<label class="check"><input type="checkbox" name="dep" value="${x.id}" ${t.blockedBy.includes(x.id)?'checked':''}> ${esc(x.title)}</label>`).join('')}</div>`:''}
     ${(t.status==='review'||t.status==='done')||auditsOf(id).length?`<div><div class="row"><b style="flex:1">Audits</b>${t.status==='review'||t.status==='done'?`<button class="btn sm" onclick="auditDialog('${t.projectId}','${id}')">Audit</button>`:''}</div>${auditsOf(id).map(auditRow).join('')}</div>`:''}
     ${evs.length?`<div>${evs.map(e=>evRow(e,false)).join('')}</div>`:''}
@@ -896,6 +1098,7 @@ async function saveTask(id){
   const t = taskById(id);
   const body = {title:$('#et_title').value.trim()||t.title, detail:$('#et_detail').value, status:$('#et_status').value, priority:$('#et_pri').value};
   if ($('#et_prog')) body.progress = Number($('#et_prog').value);
+  if ($('#et_files')) body.files = $('#et_files').value.split('\n').map(x=>x.trim()).filter(Boolean);
   if ($('#et_ms')) body.milestoneId = $('#et_ms').value || null;
   // Dependencies on tasks that were deleted are dropped here.
   body.blockedBy = [...document.querySelectorAll('#layer input[name=dep]:checked')].map(x=>x.value);
@@ -932,7 +1135,7 @@ function ask(title,{input=false,ok='OK',placeholder=''}={}){
   });
 }
 function modal(html){ $('#layer').innerHTML = `<div class="modal" onclick="if(event.target===this)closeModal()"><div class="box">${html}</div></div>`; }
-function closeModal(){ if (window._askDone) return window._askDone(null); $('#layer').innerHTML=''; if (pendingRender) render(); }
+function closeModal(){ if (welcomeOpen) return finishWelcome(); if (window._askDone) return window._askDone(null); $('#layer').innerHTML=''; if (pendingRender) render(); }
 
 /* live */
 function clock(){ $('#clock').textContent = 'LIVE · '+fmt(new Date().toISOString())+' LAGOS'; }

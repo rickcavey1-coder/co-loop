@@ -12,6 +12,8 @@ A lean project board for you and your AI agents. Agents start projects, break th
 - A "Needs you" list: questions from agents, tasks waiting for review.
 - Notes and directives that agents must read and fold in before their next task.
 - Milestones, task dependencies, task claims so two agents do not collide.
+- A plan page per project: agents write a short overview, architecture and repo map, and a roadmap ticks off as tasks finish. Auditors read the plan, so they know where to look.
+- Approval gates in Settings: YOLO Mode lets agents run on their own, Hands-On Mode makes them wait for your OK. Set it separately for approving a plan before work starts and for marking tasks done. A first-run dialog asks you to pick both and connect an agent.
 - Audits: ask a second agent to review finished work and get a printable report.
 - Live updates, filters, archive, 30 day trash, import and export, optional Telegram alerts.
 

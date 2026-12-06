@@ -32,6 +32,10 @@ const PRIORITIES = ['low', 'med', 'high'];
 const AUDIT_STATUSES = ['requested', 'submitted', 'cancelled'];
 const VERDICTS = ['pass', 'notes', 'fail'];
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
+const GATE_MODES = ['yolo', 'hands-on'];
+const PLAN_STATUSES = ['draft', 'approved'];
+const PLAN_FIELDS = ['overview', 'architecture', 'repoMap'];
+const PLAN_MAX = 20000, PLAN_HISTORY = 4;
 const DAY = 864e5, CLAIM_MS = 2 * 3600e3, PRESENCE_THROTTLE = 30e3;
 
 const now = () => new Date().toISOString();
@@ -45,8 +49,17 @@ function migrate(raw) {
     p.milestones = p.milestones || [];
     p.lastAgentAt = p.lastAgentAt || null;
     p.deletedAt = p.deletedAt || null;
+    p.plan = p.plan || null;
+    if (p.plan) {
+      for (const k of PLAN_FIELDS) p.plan[k] = String(p.plan[k] || '');
+      p.plan.status = PLAN_STATUSES.includes(p.plan.status) ? p.plan.status : 'draft';
+      p.plan.version = Number(p.plan.version) || 1;
+      p.plan.seenVersion = Number(p.plan.seenVersion) || 0;
+      p.plan.history = Array.isArray(p.plan.history) ? p.plan.history.slice(-PLAN_HISTORY) : [];
+    }
   }
   for (const t of d.tasks) {
+    t.files = Array.isArray(t.files) ? t.files : [];
     t.summary = t.summary || '';
     t.progress = Number.isFinite(t.progress) ? t.progress : 0;
     t.links = t.links || [];
@@ -61,6 +74,11 @@ function migrate(raw) {
   }
   for (const n of d.notes) n.seenAt = n.seenAt || null;
   d.audits = Array.isArray(d.audits) ? d.audits : [];
+  // Approval gates: YOLO lets agents carry on, Hands-On waits for the owner. onboarded is the first-run welcome.
+  const s = d.settings && typeof d.settings === 'object' ? d.settings : {}, a = s.approval || {};
+  d.settings = { onboarded: s.onboarded === true, approval: {
+    taskDone: GATE_MODES.includes(a.taskDone) ? a.taskDone : 'hands-on',
+    planStart: GATE_MODES.includes(a.planStart) ? a.planStart : 'hands-on' } };
   // Agents that have talked to the board. Older stores are seeded from the activity history.
   if (!Array.isArray(d.agents)) {
     const last = new Map();
@@ -203,14 +221,47 @@ function addTask(projectId, t, actor) {
     priority: PRIORITIES.includes(t.priority) ? t.priority : 'med',
     agent: t.agent || '', createdBy: actor || 'me', createdAt: now(), updatedAt: now(), statusAt: now(),
     summary: t.summary || '', progress: clampPct(t.progress), links: toLinks(t.links), milestoneId: t.milestoneId || null,
-    blockedBy: Array.isArray(t.blockedBy) ? t.blockedBy : [], claimedAt: null, deletedAt: null,
+    blockedBy: Array.isArray(t.blockedBy) ? t.blockedBy : [], claimedAt: null, deletedAt: null, files: toFiles(t.files),
   };
   db.tasks.push(task);
   notifyStatus(task, actor || 'me');
   return task;
 }
+const toFiles = (v) => [...new Set(toLinks(v).map((x) => x.slice(0, 300)))].slice(0, 50);
+
+/* plan: the agent's short write-up (overview, architecture, repo map) that the owner approves and the auditor reads */
+const planBlocksWork = (p) => !!p.plan && p.plan.status === 'draft' && db.settings.approval.planStart === 'hands-on';
+function approvalHint(p) {
+  const ap = db.settings.approval, plan = p.plan;
+  const planState = !plan ? 'none' : plan.status;
+  const canBuild = !planBlocksWork(p);
+  return {
+    taskDone: ap.taskDone, planStart: ap.planStart, plan: planState, canBuild,
+    message: !plan ? 'No plan yet. Write one with set_plan first, then break it into milestones and tasks.'
+      : planBlocksWork(p) ? 'The plan is waiting for the owner to approve it. Do not start building. Use ask_owner with wait: true if you need to continue.'
+      : ap.taskDone === 'hands-on' ? 'Finished tasks go to review and the owner approves them. Moving to done is turned into review.'
+      : 'You may move finished tasks straight to done.',
+  };
+}
+function setPlan(p, b, actor) {
+  const old = p.plan;
+  const text = (k) => (b[k] === undefined ? (old ? old[k] : '') : String(b[k] || '').slice(0, PLAN_MAX));
+  const next = { overview: text('overview'), architecture: text('architecture'), repoMap: text('repoMap') };
+  if (old && PLAN_FIELDS.every((k) => old[k] === next[k])) return { plan: old, unchanged: true };
+  const kept = !!old && old.status === 'approved';
+  const auto = db.settings.approval.planStart === 'yolo' || actor === 'me';
+  const approved = kept || auto;
+  const history = old ? [...old.history, { version: old.version, at: old.updatedAt, by: old.updatedBy, ...Object.fromEntries(PLAN_FIELDS.map((k) => [k, old[k]])) }].slice(-PLAN_HISTORY) : [];
+  const version = old ? old.version + 1 : 1;
+  p.plan = { ...next, status: approved ? 'approved' : 'draft', version, updatedAt: now(), updatedBy: actor,
+    approvedAt: kept ? old.approvedAt : auto ? now() : null,
+    approvedBy: kept ? old.approvedBy : auto ? (actor === 'me' ? 'me' : 'auto (YOLO Mode)') : '',
+    seenVersion: actor === 'me' ? version : old ? old.seenVersion : 0, history };
+  return { plan: p.plan, created: !old };
+}
 function projectView(p) {
   return {
+    approval: approvalHint(p),
     project: p,
     tasks: liveTasks(p.id),
     notes: db.notes.filter((n) => n.projectId === p.id),
@@ -229,6 +280,7 @@ function stateView() {
     trash: { projects: db.projects.filter((p) => p.deletedAt), tasks: db.tasks.filter((t) => t.deletedAt && live.has(t.projectId)) },
     telegram: !!(TG_TOKEN && TG_CHAT),
     agents: db.agents,
+    settings: db.settings,
   };
 }
 
@@ -346,7 +398,10 @@ function importError(d) {
   if (!d || !['projects', 'tasks', 'notes', 'events'].every((k) => Array.isArray(d[k]))) return 'that file is not a CoLoop export';
   const okId = (v) => typeof v === 'string' && /^\w+$/.test(v);
   const optId = (v) => v === null || v === undefined || okId(v);
-  const ok = d.projects.every((p) => okId(p.id) && P_STATUSES.includes(p.status) && (p.milestones || []).every((m) => okId(m.id)))
+  const okSettings = d.settings === undefined || (d.settings && typeof d.settings === 'object'
+    && (!d.settings.approval || [d.settings.approval.taskDone, d.settings.approval.planStart].every((v) => v === undefined || GATE_MODES.includes(v))));
+  const ok = okSettings && d.projects.every((p) => okId(p.id) && P_STATUSES.includes(p.status) && (p.milestones || []).every((m) => okId(m.id))
+      && (!p.plan || (typeof p.plan === 'object' && PLAN_STATUSES.includes(p.plan.status))))
     && d.tasks.every((t) => okId(t.id) && okId(t.projectId) && STATUSES.includes(t.status) && PRIORITIES.includes(t.priority)
       && optId(t.milestoneId) && (t.blockedBy || []).every(okId))
     && d.notes.every((n) => okId(n.id) && okId(n.projectId))
@@ -361,8 +416,10 @@ const auditPrompt = (a) => `Audit CoLoop request ${a.id}: call the coloop MCP to
 const liveAudit = (aid) => db.audits.find((x) => x.id === aid && liveProject(x.projectId));
 function auditView(a) {
   const p = liveProject(a.projectId), t = a.taskId ? db.tasks.find((x) => x.id === a.taskId) : null;
-  const pick = (x) => ({ id: x.id, title: x.title, detail: x.detail, status: x.status, agent: x.agent, summary: x.summary, links: x.links });
+  const pick = (x) => ({ id: x.id, title: x.title, detail: x.detail, status: x.status, agent: x.agent, summary: x.summary, links: x.links, files: x.files });
+  const plan = p.plan ? { status: p.plan.status, version: p.plan.version, overview: p.plan.overview, architecture: p.plan.architecture, repoMap: p.plan.repoMap } : null;
   return { audit: a, prompt: auditPrompt(a), project: { id: p.id, name: p.name, goal: p.goal, folder: p.folder, status: p.status },
+    plan, planNote: plan ? 'Use the plan and repo map as a guide to where to look, then verify everything against the real code. A plan that does not match the code is a finding.' : 'This project has no plan. Read the repo directly.',
     task: t ? pick(t) : null, tasks: t ? [] : liveTasks(p.id).map(pick) };
 }
 function cleanFindings(list) {
@@ -426,6 +483,14 @@ const routes = [
     if (!autostart().supported) return [400, { error: 'start at sign-in is only available on Windows' }];
     return setAutostart(b.enabled);
   }],
+  ['POST', /^\/api\/settings$/, (m, b, { actor }) => {
+    if (actor !== 'me') return ownerOnly;
+    const ap = b.approval || {};
+    for (const k of ['taskDone', 'planStart']) if (ap[k] !== undefined && !GATE_MODES.includes(ap[k])) return [400, { error: `${k} must be yolo or hands-on` }];
+    for (const k of ['taskDone', 'planStart']) if (ap[k] !== undefined) db.settings.approval[k] = ap[k];
+    if (b.onboarded !== undefined) db.settings.onboarded = !!b.onboarded;
+    return [200, db.settings];
+  }],
   ['POST', /^\/api\/connect\/(\w+)$/, (m, b, { actor }) => {
     if (actor !== 'me') return ownerOnly;
     return connectAgent(m[1]);
@@ -478,6 +543,44 @@ const routes = [
     }
     p.updatedAt = now();
     return [200, p];
+  }],
+  ['GET', /^\/api\/projects\/(\w+)\/plan$/, (m, b, { actor }) => {
+    const p = liveProject(m[1]);
+    if (!p) return notFound('project');
+    presence(p, actor);
+    return [200, { plan: p.plan, approval: approvalHint(p) }];
+  }],
+  ['PUT', /^\/api\/projects\/(\w+)\/plan$/, (m, b, { actor }) => {
+    const p = liveProject(m[1]);
+    if (!p) return notFound('project');
+    presence(p, actor);
+    const no = locked(p, actor); if (no) return no;
+    if (!p.plan && !PLAN_FIELDS.some((k) => String(b[k] || '').trim())) return [400, { error: 'send at least an overview' }];
+    const r = setPlan(p, b, actor);
+    if (!r.unchanged) {
+      log(p.id, actor, r.created ? `wrote the plan (${r.plan.status === 'draft' ? 'waiting for approval' : 'approved'})` : `updated the plan to version ${r.plan.version}`);
+      if (r.plan.status === 'draft' && actor !== 'me') notify(`CoLoop: ${actor} wrote a plan for "${p.name}". It needs your approval.`);
+      touch(p.id);
+    }
+    return [200, { plan: r.plan, approval: approvalHint(p), unchanged: !!r.unchanged }];
+  }],
+  ['POST', /^\/api\/projects\/(\w+)\/plan\/approve$/, (m, b, { actor }) => {
+    if (actor !== 'me') return ownerOnly;
+    const p = liveProject(m[1]);
+    if (!p || !p.plan) return notFound('plan');
+    if (p.plan.status !== 'approved') {
+      p.plan.status = 'approved'; p.plan.approvedAt = now(); p.plan.approvedBy = 'me'; p.plan.seenVersion = p.plan.version;
+      log(p.id, actor, 'approved the plan');
+      touch(p.id);
+    }
+    return [200, p.plan];
+  }],
+  ['POST', /^\/api\/projects\/(\w+)\/plan\/seen$/, (m, b, { actor }) => {
+    if (actor !== 'me') return ownerOnly;
+    const p = liveProject(m[1]);
+    if (!p || !p.plan) return notFound('plan');
+    p.plan.seenVersion = p.plan.version;
+    return [200, p.plan];
   }],
   ['DELETE', /^\/api\/projects\/(\w+)$/, (m, b, { actor }) => {
     const p = liveProject(m[1]);
@@ -538,6 +641,15 @@ const routes = [
     const no = locked(p, actor); if (no) return no;
     const bad = checkRefs(p.id, b, t.id);
     if (bad) return [400, { error: bad }];
+    let gateNote = '';
+    if (actor !== 'me' && b.status && b.status !== t.status) {
+      if (b.status === 'doing' && planBlocksWork(p)) return [409, { error: approvalHint(p).message }];
+      if (b.status === 'done' && db.settings.approval.taskDone === 'hands-on') {
+        b = { ...b, status: 'review' };
+        gateNote = 'Hands-On Mode: the owner approves finished tasks, so this one is now in review. Add a summary and links.';
+        if (b.status === t.status) gateNote = 'Hands-On Mode: this task is already waiting for the owner to approve it.';
+      }
+    }
     const warning = actor !== 'me' && t.agent && t.agent !== actor && t.status !== 'done' && t.claimedAt && Date.now() - new Date(t.claimedAt) < CLAIM_MS
       ? `Warning: ${t.agent} claimed this task recently. Check with the owner before working on it.` : '';
     if (b.status && b.status !== t.status && STATUSES.includes(b.status)) {
@@ -557,13 +669,15 @@ const routes = [
       t[k] = String(b[k]);
     }
     if (b.links !== undefined) t.links = toLinks(b.links);
+    if (b.files !== undefined) t.files = toFiles(b.files);
     if (b.progress !== undefined) t.progress = clampPct(b.progress);
     if (b.milestoneId !== undefined) t.milestoneId = b.milestoneId || null;
     if (b.blockedBy !== undefined) t.blockedBy = [...new Set(b.blockedBy)];
     if (b.note) log(t.projectId, actor, `on "${t.title}": ${b.note}`, t.id);
     t.updatedAt = now();
     touch(t.projectId);
-    return [200, warning ? { ...t, warning } : t];
+    const note = [warning, gateNote].filter(Boolean).join(' ');
+    return [200, note ? { ...t, warning: note } : t];
   }],
   ['POST', /^\/api\/tasks\/(\w+)\/claim$/, (m, b, { actor }) => {
     const t = liveTask(m[1]);
@@ -571,6 +685,7 @@ const routes = [
     const p = liveProject(t.projectId);
     presence(p, actor);
     const no = locked(p, actor); if (no) return no;
+    if (actor !== 'me' && planBlocksWork(p)) return [409, { error: approvalHint(p).message }];
     if (t.claimedAt && t.agent && t.agent !== actor && t.status !== 'done' && Date.now() - new Date(t.claimedAt) < CLAIM_MS)
       return [409, { error: `"${t.title}" was claimed by ${t.agent} less than 2 hours ago. Pick another task.` }];
     t.agent = actor; t.claimedAt = now(); t.updatedAt = now();
@@ -710,7 +825,7 @@ const routes = [
     fs.mkdirSync(BACKUP_DIR, { recursive: true });
     fs.writeFileSync(path.join(BACKUP_DIR, 'before-import.json'), JSON.stringify(db, null, 2));
     const { projects, tasks, notes, events, audits } = b.data;
-    db = migrate({ projects, tasks, notes, events, audits, agents: db.agents });
+    db = migrate({ projects, tasks, notes, events, audits, agents: db.agents, settings: { ...b.data.settings, onboarded: true } });
     return [200, { ok: true, projects: projects.length }];
   }],
 ];

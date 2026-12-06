@@ -84,7 +84,7 @@ const json = (r) => { assert.ok(!r.isError, r.content[0].text); return JSON.pars
   ]);
   assert.ok(r[0].result.instructions.includes('claim_task'));
   const names = r[1].result.tools.map((x) => x.name);
-  assert.ok(names.includes('claim_task') && names.includes('add_milestone') && names.includes('submit_audit') && names.length === 13);
+  assert.ok(names.includes('claim_task') && names.includes('add_milestone') && names.includes('submit_audit') && names.includes('set_plan') && names.length === 14);
   assert.ok(JSON.parse(r[2].result.content[0].text).some((p) => p.folder === 'C:/x'));
 
   // ask_owner wait: answer it from here while the bridge polls.
@@ -227,6 +227,71 @@ const json = (r) => { assert.ok(!r.isError, r.content[0].text); return JSON.pars
     for (let i = 0; i < 30 && !fs.existsSync(path.join(fakebin, 'args.txt')); i++) await wait(200);
     const args = fs.readFileSync(path.join(fakebin, 'args.txt'), 'utf8'); assert.ok(args.includes('exec') && args.includes(b.id), 'codex got the audit prompt');
   }
+
+  // Plan and approval gates.
+  const B3 = 'http://localhost:4482'; // a brand new install
+  server(4482, tmp()); await up(B3);
+  [, b] = await call(B3, 'GET', '/api/state');
+  assert.deepEqual(b.settings, { onboarded: false, approval: { taskDone: 'hands-on', planStart: 'hands-on' } }, 'fresh install: hands-on, not onboarded');
+  [, b] = await call(B3, 'POST', '/api/settings', { approval: { taskDone: 'yolo' }, onboarded: true });
+  assert.deepEqual(b, { onboarded: true, approval: { taskDone: 'yolo', planStart: 'hands-on' } }, 'settings save one gate at a time');
+  [, b] = await api('GET', '/api/state'); assert.ok(b.settings.approval && typeof b.settings.onboarded === 'boolean');
+  [s] = await api('POST', '/api/settings', { approval: { taskDone: 'yolo' }, actor: 'Smoke' }); assert.equal(s, 403, 'agents cannot change gates');
+  [s] = await api('POST', '/api/settings', { approval: { planStart: 'reckless' } }); assert.equal(s, 400, 'bad mode rejected');
+  [, b] = await api('POST', '/api/projects', { name: 'Planned', folder: 'C:/plan', tasks: [{ title: 'Build it' }] });
+  const pp = b.project.id, pt = b.tasks[0].id;
+  [, b] = await api('GET', `/api/projects/${pp}`); assert.equal(b.approval.plan, 'none'); assert.equal(b.approval.canBuild, true, 'no plan does not block');
+  [s] = await api('PUT', `/api/projects/${pp}/plan`, { actor: 'Smoke' }); assert.equal(s, 400, 'empty plan rejected');
+  let pr = json(await tool('set_plan', { project_id: pp, overview: 'A **small** app', architecture: '| a | b |\n|---|---|\n| 1 | 2 |', repo_map: '- src/ code' }));
+  assert.equal(pr.plan.status, 'draft'); assert.equal(pr.plan.version, 1); assert.equal(pr.approval.canBuild, false);
+  [s, b] = await api('POST', `/api/tasks/${pt}/claim`, { actor: 'Smoke' }); assert.equal(s, 409, 'draft plan blocks claims');
+  [s] = await api('PATCH', `/api/tasks/${pt}`, { actor: 'Smoke', status: 'doing' }); assert.equal(s, 409, 'draft plan blocks doing');
+  [s] = await api('POST', `/api/projects/${pp}/plan/approve`, { actor: 'Smoke' }); assert.equal(s, 403, 'agents cannot approve');
+  [, b] = await api('GET', '/api/state'); assert.equal(b.projects.find((x) => x.id === pp).plan.overview, 'A **small** app');
+  [s, b] = await api('POST', `/api/projects/${pp}/plan/approve`, {}); assert.equal(s, 200); assert.equal(b.status, 'approved');
+  [s] = await api('POST', `/api/tasks/${pt}/claim`, { actor: 'Smoke' }); assert.equal(s, 200, 'approved plan lets agents build');
+  pr = json(await tool('set_plan', { project_id: pp, overview: 'A small app for notes' }));
+  assert.equal(pr.plan.status, 'approved', 'an agent edit keeps an approved plan approved'); assert.equal(pr.plan.version, 2);
+  assert.ok(pr.plan.architecture.includes('| 1 | 2 |'), 'unsent parts are kept'); assert.equal(pr.plan.history.length, 1);
+  pr = json(await tool('set_plan', { project_id: pp, overview: 'A small app for notes' })); assert.equal(pr.unchanged, true, 'same text is not a new version');
+  [, b] = await api('GET', '/api/state'); assert.ok(b.projects.find((x) => x.id === pp).plan.seenVersion < 2);
+  [s] = await api('POST', `/api/projects/${pp}/plan/seen`, {}); assert.equal(s, 200);
+  [, b] = await api('GET', '/api/state'); assert.equal(b.projects.find((x) => x.id === pp).plan.seenVersion, 2);
+  // Task done: Hands-On turns done into review, YOLO lets it through.
+  [s, b] = await api('PATCH', `/api/tasks/${pt}`, { actor: 'Smoke', status: 'done', files: ['src/a.js', 'src/a.js', 'src/b.js'] });
+  assert.equal(b.status, 'review'); assert.ok(b.warning.includes('Hands-On')); assert.deepEqual(b.files, ['src/a.js', 'src/b.js']);
+  [, b] = await api('POST', '/api/settings', { approval: { taskDone: 'yolo' } }); assert.equal(b.approval.taskDone, 'yolo');
+  [, b] = await api('PATCH', `/api/tasks/${pt}`, { actor: 'Smoke', status: 'done' }); assert.equal(b.status, 'done', 'YOLO lets agents finish');
+  // YOLO plan start: an agent plan is approved on the spot.
+  [, b] = await api('POST', '/api/settings', { approval: { planStart: 'yolo' } });
+  [, b] = await api('POST', '/api/projects', { name: 'Fast', folder: 'C:/fast' });
+  const fp = b.project.id;
+  pr = json(await tool('set_plan', { project_id: fp, overview: 'Quick start' })); assert.equal(pr.plan.status, 'approved'); assert.equal(pr.approval.canBuild, true);
+  // A draft written while Hands-On is on stops blocking when you flip to YOLO.
+  await api('POST', '/api/settings', { approval: { planStart: 'hands-on' } });
+  [, b] = await api('POST', '/api/projects', { name: 'Gated', folder: 'C:/gated', tasks: [{ title: 'Wait' }] });
+  const gp = b.project.id, gt = b.tasks[0].id;
+  json(await tool('set_plan', { project_id: gp, overview: 'Needs a yes' }));
+  [s] = await api('POST', `/api/tasks/${gt}/claim`, { actor: 'Smoke' }); assert.equal(s, 409);
+  await api('POST', '/api/settings', { approval: { planStart: 'yolo' } });
+  [s] = await api('POST', `/api/tasks/${gt}/claim`, { actor: 'Smoke' }); assert.equal(s, 200, 'YOLO Mode stops a pending plan from blocking');
+  await api('POST', '/api/settings', { approval: { planStart: 'hands-on', taskDone: 'hands-on' } });
+  // The owner can write and edit a plan, and it counts as approved.
+  [, b] = await api('POST', '/api/projects', { name: 'Mine', folder: 'C:/mine' });
+  [s, b] = await api('PUT', `/api/projects/${b.project.id}/plan`, { overview: 'My own plan' }); assert.equal(b.plan.status, 'approved'); assert.equal(b.plan.approvedBy, 'me');
+  // The auditor gets the plan, the repo map and per-task files.
+  [, b] = await api('POST', '/api/audits', { projectId: pp, taskId: pt, auditor: 'Codex' });
+  const pa = json(await tool('get_audit_request', { audit_id: b.id }));
+  assert.equal(pa.plan.overview, 'A small app for notes'); assert.ok(pa.plan.repoMap.includes('src/')); assert.deepEqual(pa.task.files, ['src/a.js', 'src/b.js']); assert.ok(pa.planNote.includes('finding'));
+  // Export and import keep the plan and the settings, and importing counts as onboarded.
+  await api('POST', '/api/settings', { approval: { taskDone: 'yolo' }, onboarded: true });
+  const exp = await (await fetch(`${BASE}/api/export`)).json();
+  assert.ok(exp.settings && exp.projects.find((x) => x.id === pp).plan, 'export carries plan and settings');
+  await api('POST', '/api/settings', { approval: { taskDone: 'hands-on' }, onboarded: false });
+  [s] = await api('POST', '/api/import', { data: exp }); assert.equal(s, 200);
+  [, b] = await api('GET', '/api/state');
+  assert.equal(b.settings.approval.taskDone, 'yolo'); assert.equal(b.settings.onboarded, true); assert.equal(b.projects.find((x) => x.id === pp).plan.version, 2);
+  await api('POST', '/api/settings', { approval: { taskDone: 'hands-on' } });
 
   // Auth off was everything above. Auth on:
   const B2 = 'http://localhost:4480';
