@@ -1,0 +1,253 @@
+// CoLoop smoke test. Runs isolated servers (temp data, ports 4479 to 4481) and drives the API and MCP bridge.
+// Run: npm test
+const { spawn } = require('child_process');
+const http = require('http'); const path = require('path'); const os = require('os'); const fs = require('fs');
+const assert = require('assert');
+const PORT = 4479, BASE = `http://localhost:${PORT}`;
+const root = path.join(__dirname, '..');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('COLOOP_')));
+const dirs = [], procs = [];
+
+function tmp() { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'coloop-test-')); dirs.push(d); return d; }
+function server(port, data, env = {}) {
+  const p = spawn(process.execPath, [path.join(root, 'server.js')], { env: { ...clean, COLOOP_PORT: port, COLOOP_DATA: data, ...env }, stdio: 'ignore' });
+  procs.push(p); return p;
+}
+async function up(base) { for (let i = 0; i < 40; i++) { try { await fetch(base + '/api/state'); return; } catch { await wait(150); } } throw new Error('server did not start: ' + base); }
+const call = async (base, m, p, b, headers = {}) => {
+  const r = await fetch(base + p, { method: m, headers: { 'Content-Type': 'application/json', ...headers }, body: m === 'GET' ? undefined : JSON.stringify(b || {}) });
+  return [r.status, await r.json()];
+};
+const api = (m, p, b, h) => call(BASE, m, p, b, h);
+
+function mcp(msgs, env = {}) {
+  return new Promise((resolve, reject) => {
+    const c = spawn(process.execPath, [path.join(root, 'mcp.js')], { env: { ...clean, COLOOP_URL: BASE, COLOOP_AGENT: 'Smoke', ...env } });
+    let out = ''; const want = msgs.filter((x) => x.id !== undefined).length;
+    const timer = setTimeout(() => { c.kill(); reject(new Error('mcp timeout')); }, 15000);
+    c.stdout.setEncoding('utf8');
+    c.stdout.on('data', (d) => {
+      out += d; const lines = out.split('\n').slice(0, -1);
+      if (lines.length >= want) { clearTimeout(timer); c.kill(); resolve(lines.map((l) => JSON.parse(l)).sort((a, b) => a.id - b.id)); }
+    });
+    for (const x of msgs) c.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...x }) + '\n');
+  });
+}
+const tool = async (name, args, env) => (await mcp([{ id: 1, method: 'tools/call', params: { name, arguments: args } }], env))[0].result;
+const json = (r) => { assert.ok(!r.isError, r.content[0].text); return JSON.parse(r.content[0].text); };
+
+(async () => {
+  // An old v0.1 store with stale backups: checks migration, backup creation and rotation.
+  const DATA = tmp(), at = '2026-01-01T10:00:00.000Z';
+  fs.writeFileSync(path.join(DATA, 'coloop.json'), JSON.stringify({
+    projects: [{ id: 'p_old', name: 'Old', goal: '', folder: '', status: 'active', priority: 'med', createdBy: 'me', createdAt: at, updatedAt: at }],
+    tasks: [{ id: 't_old', projectId: 'p_old', title: 'Legacy', detail: '', status: 'doing', priority: 'med', agent: '', createdBy: 'me', createdAt: at, updatedAt: at }],
+    notes: [], events: [] }));
+  fs.mkdirSync(path.join(DATA, 'backups'));
+  for (let i = 1; i <= 8; i++) fs.writeFileSync(path.join(DATA, 'backups', `coloop-2020-01-0${i}.json`), '{}');
+
+  // Fake Telegram endpoint.
+  const sent = [];
+  const tg = http.createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { sent.push(JSON.parse(b).text); res.end('{}'); }); });
+  await new Promise((r) => tg.listen(0, '127.0.0.1', r));
+  const startup = tmp(); // stands in for the Windows Startup folder, the real one is never touched
+  const HOME = tmp(), fakebin = tmp(); // a fake home for one-click connect, and a fake codex on PATH for audit Run now
+  if (process.platform === 'win32') fs.writeFileSync(path.join(fakebin, 'codex.cmd'), '@echo %* > "%~dp0args.txt"\r\n');
+  server(PORT, DATA, { COLOOP_HOME_DIR: HOME, PATH: fakebin + path.delimiter + (clean.PATH || clean.Path || ''), COLOOP_STARTUP_DIR: startup, COLOOP_TG_TOKEN: 'test', COLOOP_TG_CHAT: '1', COLOOP_TG_API: `http://127.0.0.1:${tg.address().port}` });
+  await up(BASE);
+
+  let [s, b] = await api('GET', '/api/state');
+  assert.equal(b.tasks[0].blockedBy.length, 0); assert.equal(b.projects[0].milestones.length, 0);
+  const backups = fs.readdirSync(path.join(DATA, 'backups')).sort();
+  assert.equal(backups.length, 7, 'keeps 7 backups'); assert.ok(backups[6] > 'coloop-2025', 'backup file created');
+
+  [s, b] = await api('POST', '/api/projects', { name: 'Smoke', folder: 'C:/x', tasks: [{ title: 'A' }, { title: 'B' }] });
+  assert.equal(s, 201); assert.equal(b.tasks.length, 2); assert.equal(b.project.folder, 'C:/x');
+  const pid = b.project.id, [tid, tid2] = b.tasks.map((t) => t.id);
+
+  // Review summary, set through the bridge.
+  let t = json(await tool('update_task', { task_id: tid, status: 'review', note: 'ready', summary: 'Check the form', links: ['src/a.js', 'https://example.com/pr/1'] }));
+  assert.equal(t.status, 'review'); assert.equal(t.summary, 'Check the form'); assert.equal(t.links.length, 2);
+  [s, t] = await api('PATCH', `/api/tasks/${tid}`, { status: 'doing' }); assert.equal(t.summary, '', 'send back clears the old summary');
+
+  // Note receipts: only an agent reading the project marks it seen.
+  let [, note] = await api('POST', `/api/projects/${pid}/notes`, { kind: 'directive', body: 'do X' });
+  [s, b] = await api('GET', `/api/projects/${pid}`); assert.equal(b.notes[0].seenAt, null); assert.equal(b.project.lastAgentAt !== null, true);
+  b = json(await tool('get_project', { project_id: pid })); assert.ok(b.notes[0].seenAt);
+  [s, b] = await api('PATCH', `/api/notes/${note.id}`, { status: 'folded', response: 'done X' }); assert.equal(b.status, 'folded');
+
+  const r = await mcp([
+    { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
+    { id: 2, method: 'tools/list' },
+    { id: 3, method: 'tools/call', params: { name: 'list_projects', arguments: {} } },
+  ]);
+  assert.ok(r[0].result.instructions.includes('claim_task'));
+  const names = r[1].result.tools.map((x) => x.name);
+  assert.ok(names.includes('claim_task') && names.includes('add_milestone') && names.includes('submit_audit') && names.length === 13);
+  assert.ok(JSON.parse(r[2].result.content[0].text).some((p) => p.folder === 'C:/x'));
+
+  // ask_owner wait: answer it from here while the bridge polls.
+  const [, pending] = await api('POST', `/api/projects/${pid}/notes`, { kind: 'note', body: 'unrelated' });
+  const asking = tool('ask_owner', { project_id: pid, question: 'Blue or green?', wait: true }, { COLOOP_POLL_MS: '100' });
+  let q;
+  for (let i = 0; i < 50 && !q; i++) { await wait(100); [, b] = await api('GET', '/api/state'); q = b.notes.find((n) => n.body === 'Blue or green?'); }
+  await wait(250);
+  [, b] = await api('GET', '/api/state'); assert.equal(b.notes.find((n) => n.id === pending.id).seenAt, null, 'polling does not mark other notes seen');
+  await api('PATCH', `/api/notes/${q.id}`, { status: 'answered', response: 'Green' });
+  assert.equal(json(await asking).answer, 'Green');
+  const timeout = json(await tool('ask_owner', { project_id: pid, question: 'Anyone?', wait: true }, { COLOOP_POLL_MS: '50', COLOOP_WAIT_MS: '200' }));
+  assert.equal(timeout.answered, false); assert.ok(timeout.message.startsWith('no answer yet'));
+
+  // Claims.
+  t = json(await tool('claim_task', { task_id: tid })); assert.equal(t.agent, 'Smoke'); assert.ok(t.claimedAt);
+  const clash = await tool('claim_task', { task_id: tid }, { COLOOP_AGENT: 'Other' });
+  assert.ok(clash.isError && clash.content[0].text.includes('claimed by Smoke'));
+  assert.ok(json(await tool('update_task', { task_id: tid, note: 'peek' }, { COLOOP_AGENT: 'Other' })).warning.includes('Smoke'));
+
+  // Milestones and dependencies.
+  const ms = json(await tool('add_milestone', { project_id: pid, title: 'Beta' }));
+  t = json(await tool('update_task', { task_id: tid2, milestone_id: ms.id, blocked_by: [tid] })); assert.deepEqual(t.blockedBy, [tid]); assert.equal(t.milestoneId, ms.id);
+  [s] = await api('PATCH', `/api/tasks/${tid}`, { blockedBy: [tid2] }); assert.equal(s, 400, 'loops are refused');
+  await api('PATCH', `/api/tasks/${tid}`, { status: 'done' });
+  [, b] = await api('GET', `/api/projects/${pid}`); assert.ok(b.events.some((e) => e.text.includes('"B" is unblocked')));
+
+  // Pause enforcement.
+  await api('PATCH', `/api/projects/${pid}`, { status: 'paused' });
+  for (const [name, args] of [['update_task', { task_id: tid2, status: 'doing' }], ['add_tasks', { project_id: pid, tasks: [{ title: 'C' }] }],
+    ['claim_task', { task_id: tid2 }], ['add_milestone', { project_id: pid, title: 'No' }], ['fold_note', { note_id: pending.id, response: 'x' }]]) {
+    const res = await tool(name, args); assert.ok(res.isError && res.content[0].text.includes('paused'), name + ' should be refused while paused');
+  }
+  json(await tool('post_update', { project_id: pid, text: 'stopping' }));
+  json(await tool('ask_owner', { project_id: pid, question: 'Resume?' }));
+  [s] = await api('PATCH', `/api/tasks/${tid2}`, { priority: 'high' }); assert.equal(s, 200, 'owner can still edit');
+
+  // Archive.
+  [s, b] = await api('PATCH', `/api/projects/${pid}`, { status: 'archived' }); assert.equal(b.status, 'archived');
+  assert.ok((await tool('add_tasks', { project_id: pid, tasks: [{ title: 'C' }] })).isError);
+  [s] = await api('PATCH', `/api/projects/${pid}`, { status: 'nonsense' }); assert.equal(s, 400);
+  await api('PATCH', `/api/projects/${pid}`, { status: 'active' });
+
+  // Notifications.
+  json(await tool('update_task', { task_id: tid2, status: 'blocked' }));
+  json(await tool('update_task', { task_id: tid2, status: 'review' }));
+  await wait(300);
+  for (const word of ['Blue or green?', 'is blocked', 'ready for your check']) assert.ok(sent.some((x) => x.includes(word)), 'telegram: ' + word);
+
+  // Soft delete and restore.
+  [s] = await api('DELETE', `/api/tasks/${tid2}`); assert.equal(s, 200);
+  [, b] = await api('GET', '/api/state'); assert.ok(!b.tasks.some((x) => x.id === tid2) && b.trash.tasks.some((x) => x.id === tid2));
+  [s] = await api('POST', `/api/tasks/${tid2}/restore`); assert.equal(s, 200);
+  [s] = await api('DELETE', `/api/projects/${pid}`); assert.equal(s, 200);
+  [s] = await api('GET', `/api/projects/${pid}`); assert.equal(s, 404);
+  [, b] = await api('GET', '/api/state'); assert.ok(b.trash.projects.some((x) => x.id === pid) && !b.tasks.some((x) => x.projectId === pid));
+  [s] = await api('POST', `/api/projects/${pid}/restore`); assert.equal(s, 200);
+  [, b] = await api('GET', `/api/projects/${pid}`); assert.equal(b.tasks.length, 2);
+
+  // Export, import and the JSON-only rule.
+  const exported = await (await fetch(BASE + '/api/export')).json();
+  [s] = await api('POST', '/api/import', { data: { projects: [] } }); assert.equal(s, 400);
+  [s] = await api('POST', '/api/import', { data: { ...exported, projects: [{ id: "x'<", status: 'active' }] } }); assert.equal(s, 400);
+  [s] = await api('POST', '/api/import', { data: exported }); assert.equal(s, 200);
+  assert.ok(fs.existsSync(path.join(DATA, 'backups', 'before-import.json')));
+  const plain = await fetch(BASE + '/api/projects', { method: 'POST', body: '{"name":"x"}' }); assert.equal(plain.status, 415);
+
+  // Connected agents: recorded from the bridge, named by MCP client, and kept across an import.
+  await mcp([{ id: 1, method: 'initialize', params: { clientInfo: { name: 'codex-mcp-client' } } },
+    { id: 2, method: 'tools/call', params: { name: 'list_projects', arguments: {} } }], { COLOOP_AGENT: 'Codex' });
+  [, b] = await api('GET', '/api/state');
+  assert.ok(b.agents.some((a) => a.name === 'Codex' && a.client === 'codex-mcp-client'), 'client recorded');
+  assert.ok(b.agents.some((a) => a.name === 'Smoke') && !b.agents.some((a) => a.name === 'me'));
+  await api('POST', '/api/import', { data: exported });
+  [, b] = await api('GET', '/api/state'); assert.ok(b.agents.some((a) => a.name === 'Codex'), 'import keeps agents');
+  assert.equal((await fetch(BASE + '/icons/codex.svg')).headers.get('content-type'), 'image/svg+xml');
+
+  // Settings info and start at sign-in.
+  [s, b] = await api('GET', '/api/info'); assert.equal(s, 200); assert.ok(b.mcpPath.endsWith('/mcp.js') && b.backups.count > 0);
+  [s] = await api('POST', '/api/autostart', { enabled: true, actor: 'Smoke' }); assert.equal(s, 403, 'agents cannot change startup');
+  [s] = await api('POST', '/api/autostart', {}); assert.equal(s, 400);
+  if (process.platform === 'win32') {
+    assert.equal(b.autostart.enabled, false);
+    [s, b] = await api('POST', '/api/autostart', { enabled: true }); assert.equal(s, 200, b.error); assert.equal(b.enabled, true);
+    assert.ok(fs.existsSync(path.join(startup, 'CoLoop.lnk')));
+    [s, b] = await api('POST', '/api/autostart', { enabled: false }); assert.equal(b.enabled, false);
+    assert.ok(!fs.existsSync(path.join(startup, 'CoLoop.lnk')));
+  }
+
+  // Audits: owner requests, an auditor reads and submits through MCP, report page renders, failed audit sends the task back.
+  [, b] = await api('POST', '/api/projects', { name: 'Audited', folder: 'C:/repo', tasks: [{ title: 'Ship <it>', status: 'review', summary: 'done' }] });
+  const ap = b.project.id, at1 = b.tasks[0].id;
+  [s] = await api('POST', '/api/audits', { projectId: ap, taskId: at1, auditor: 'Codex', actor: 'Smoke' }); assert.equal(s, 403, 'agents cannot request audits');
+  [s, b] = await api('POST', '/api/audits', { projectId: ap, taskId: at1, auditor: 'Codex', focus: 'security' }); assert.equal(s, 201);
+  const aid = b.id; assert.ok(b.prompt.includes(aid));
+  let list = json(await tool('list_audit_requests', { auditor: 'codex' })); assert.ok(list.some((x) => x.id === aid));
+  const req = json(await tool('get_audit_request', { audit_id: aid }));
+  assert.equal(req.project.folder, 'C:/repo'); assert.equal(req.task.title, 'Ship <it>'); assert.equal(req.audit.focus, 'security');
+  let page = await (await fetch(`${BASE}/report/${aid}`)).text(); assert.ok(page.includes('Waiting for Codex'));
+  [s] = await api('POST', `/api/audits/${aid}/submit`, { verdict: 'maybe' }); assert.equal(s, 400);
+  json(await tool('submit_audit', { audit_id: aid, verdict: 'fail', summary: 'Needs work', checked: ['read server.js'],
+    findings: [{ severity: 'low', title: 'Nit', file: 'a.js', line: 3 }, { severity: 'high', title: '<script>alert(1)</script>', detail: 'bad', file: 'b.js', line: 9 }] }, { COLOOP_AGENT: 'Codex' }));
+  [s] = await api('POST', `/api/audits/${aid}/submit`, { verdict: 'pass' }); assert.equal(s, 409, 'only one submission');
+  page = await (await fetch(`${BASE}/report/${aid}`)).text();
+  assert.ok(page.includes('Fail') && page.includes('b.js:9') && page.includes('read server.js'));
+  assert.ok(!page.includes('<script>alert') && page.includes('&lt;script&gt;'), 'report escapes text');
+  assert.ok(page.indexOf('b.js') < page.indexOf('a.js'), 'highest severity first');
+  assert.equal((await fetch(`${BASE}/report/nope`)).status, 404);
+  [, b] = await api('GET', '/api/state'); assert.equal(b.audits.find((x) => x.id === aid).status, 'submitted');
+  [s] = await api('POST', `/api/audits/${aid}/send-back`, { actor: 'Smoke' }); assert.equal(s, 403);
+  [s] = await api('POST', `/api/audits/${aid}/send-back`, {}); assert.equal(s, 200);
+  [, b] = await api('GET', `/api/projects/${ap}`);
+  assert.equal(b.tasks[0].status, 'doing'); assert.ok(b.notes.some((n) => n.kind === 'directive' && n.body.includes('alert(1)') && n.body.includes('b.js:9')));
+  [, b] = await api('POST', '/api/audits', { projectId: ap, auditor: 'Hermes' });
+  [s] = await api('POST', `/api/audits/${b.id}/cancel`, {}); assert.equal(s, 200);
+  const exp2 = await (await fetch(BASE + '/api/export')).json(); assert.equal(exp2.audits.length, 2);
+  await api('POST', '/api/import', { data: exp2 });
+  [, b] = await api('GET', '/api/state'); assert.equal(b.audits.length, 2, 'import keeps audits');
+
+  // One-click connect: merges into an agent's config file without losing what is there.
+  [, b] = await api('GET', '/api/info'); assert.ok(b.connectable.includes('cursor') && b.runnable.includes('codex'));
+  fs.mkdirSync(path.join(HOME, '.cursor')); fs.writeFileSync(path.join(HOME, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'x' } } }));
+  [s] = await api('POST', '/api/connect/cursor', { actor: 'Smoke' }); assert.equal(s, 403);
+  [s, b] = await api('POST', '/api/connect/cursor', {}); assert.equal(s, 200, JSON.stringify(b));
+  const cur = JSON.parse(fs.readFileSync(path.join(HOME, '.cursor', 'mcp.json'), 'utf8'));
+  assert.ok(cur.mcpServers.other && cur.mcpServers.coloop.args[0].endsWith('mcp.js') && cur.mcpServers.coloop.env.COLOOP_AGENT === 'Cursor');
+  assert.ok(fs.existsSync(path.join(HOME, '.cursor', 'mcp.json.coloop-bak')), 'backs up the old config');
+  [s] = await api('POST', '/api/connect/gemini', {}); assert.equal(s, 200); // creates a missing file
+  assert.ok(fs.existsSync(path.join(HOME, '.gemini', 'settings.json')));
+  fs.mkdirSync(path.join(HOME, '.codeium', 'windsurf'), { recursive: true }); fs.writeFileSync(path.join(HOME, '.codeium', 'windsurf', 'mcp_config.json'), '{ // comment\n}');
+  [s] = await api('POST', '/api/connect/windsurf', {}); assert.equal(s, 400, 'refuses a config it cannot parse');
+  [s] = await api('POST', '/api/connect/hermes', {}); assert.equal(s, 400, 'no one-click for hermes');
+  // Audit Run now.
+  [, b] = await api('POST', '/api/audits', { projectId: ap, auditor: 'Any agent' });
+  [s] = await api('POST', `/api/audits/${b.id}/run`, {}); assert.equal(s, 400, 'unknown auditor cannot be started');
+  [, b] = await api('POST', '/api/audits', { projectId: ap, auditor: 'Codex' });
+  [s] = await api('POST', `/api/audits/${b.id}/run`, { actor: 'Smoke' }); assert.equal(s, 403);
+  if (process.platform === 'win32') {
+    [s, b] = await api('POST', `/api/audits/${b.id}/run`, {}); assert.equal(s, 200, JSON.stringify(b)); assert.ok(b.runStartedAt);
+    for (let i = 0; i < 30 && !fs.existsSync(path.join(fakebin, 'args.txt')); i++) await wait(200);
+    const args = fs.readFileSync(path.join(fakebin, 'args.txt'), 'utf8'); assert.ok(args.includes('exec') && args.includes(b.id), 'codex got the audit prompt');
+  }
+
+  // Auth off was everything above. Auth on:
+  const B2 = 'http://localhost:4480';
+  server(4480, tmp(), { COLOOP_TOKEN: 'secret-test' }); await up(B2);
+  [s] = await call(B2, 'GET', '/api/state'); assert.equal(s, 401);
+  [s] = await call(B2, 'GET', '/api/state', null, { Authorization: 'Bearer wrong' }); assert.equal(s, 401);
+  [s] = await call(B2, 'GET', '/api/state', null, { Authorization: 'Bearer secret-test' }); assert.equal(s, 200);
+  [s] = await call(B2, 'GET', '/api/state?token=secret-test'); assert.equal(s, 200);
+  assert.equal((await fetch(B2 + '/')).status, 200, 'the page itself loads');
+  json(await tool('list_projects', {}, { COLOOP_URL: B2, COLOOP_TOKEN: 'secret-test' }));
+  assert.ok((await tool('list_projects', {}, { COLOOP_URL: B2 })).isError);
+
+  // Another host without a token is refused.
+  const open = server(4481, tmp(), { COLOOP_HOST: '0.0.0.0' });
+  assert.equal(await new Promise((res) => open.on('exit', res)), 1);
+
+  tg.close();
+  console.log('smoke: all checks passed');
+})().catch((e) => { console.error('smoke FAILED:', e.stack || e.message); process.exitCode = 1; })
+  .finally(async () => {
+    procs.forEach((p) => p.kill()); await wait(200);
+    dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true }));
+    process.exit();
+  });

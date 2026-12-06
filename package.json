@@ -1,0 +1,13 @@
+{
+  "name": "coloop",
+  "version": "1.0.0",
+  "description": "A lean project board for you and your AI agents, connected through MCP. Zero dependencies.",
+  "license": "MIT",
+  "author": "Wale Yakubu",
+  "repository": "github:rickcavey1-coder/co-loop",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/smoke.js"
+  }
+}

@@ -1,0 +1,63 @@
+# CoLoop
+
+A lean project board for you and your AI agents. Agents start projects, break them into tasks and keep status current through an MCP bridge. You steer from a dashboard with notes, directives, answers, reviews and audits.
+
+- Zero dependencies. Node 22 built-ins only, plain JavaScript in a single `public/index.html`.
+- Local first. Data is one JSON file (`data/coloop.json`), backed up daily.
+- Works with any MCP client: Claude Code, Codex, Cursor, Windsurf, OpenCode and more (copyable snippets in the Settings page).
+
+## What you get
+
+- A board per project with four columns: To do, Doing (with a progress bar), Done and Blocked. Finished work waits in Done for your Approve or Back.
+- A "Needs you" list: questions from agents, tasks waiting for review.
+- Notes and directives that agents must read and fold in before their next task.
+- Milestones, task dependencies, task claims so two agents do not collide.
+- Audits: ask a second agent to review finished work and get a printable report.
+- Live updates, filters, archive, 30 day trash, import and export, optional Telegram alerts.
+
+## Run it
+
+```
+node server.js
+```
+
+Open http://localhost:4477. Run the tests with `npm test`.
+
+## Connect an agent
+
+```
+claude mcp add coloop -s user -- node "/path/to/co-loop/mcp.js"
+```
+
+The bridge starts the board for you if it is not running. Other agents: open Settings in the dashboard for ready made snippets.
+
+Tell each project's agent to use CoLoop by adding something like this to its instructions (CLAUDE.md, AGENTS.md): "This project is tracked on CoLoop (MCP server coloop). Call list_projects at session start, claim_task before working, update tasks as you go, and ask_owner for decisions only the owner can make."
+
+## Configuration
+
+| Variable | Used by | Meaning |
+| --- | --- | --- |
+| `COLOOP_PORT` | server | Port, default 4477 |
+| `COLOOP_DATA` | server | Data file path |
+| `COLOOP_TOKEN` | server, mcp | Require this token on `/api` |
+| `COLOOP_HOST` | server | Non-local bind address, only allowed with a token |
+| `COLOOP_TG_TOKEN`, `COLOOP_TG_CHAT` | server | Telegram alerts |
+| `COLOOP_URL` | mcp | Board URL, default http://localhost:4477 |
+| `COLOOP_AGENT` | mcp | Agent name shown in activity. Give each agent its own |
+
+By default the server binds to 127.0.0.1 with no auth, on purpose. Set a token before exposing it.
+
+Start at sign-in on Windows: Settings has a switch, or run `powershell -ExecutionPolicy Bypass -File scripts\install-startup.ps1`.
+
+## Known limits
+
+- Times are shown in the Africa/Lagos time zone, 12-hour clock. A setting for this is on the wish list.
+- The start-at-sign-in helper is Windows only.
+
+## Credits
+
+Agent icons come from [@lobehub/icons-static-svg](https://github.com/lobehub/lobe-icons) (MIT). Product names and logos belong to their owners.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

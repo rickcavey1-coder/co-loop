@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CoLoop</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#141414; --panel:#1b1b1b; --panel2:#212121; --line:#2b2b2b; --line2:#363636;
+  --text:#ece8df; --muted:#8c8980; --dim:#5f5d58;
+  --sand:#cbb994; --sand-ink:#1b1b1b; --orange:#ff6a2b; --green:#8fbf7f; --red:#e0685a; --blue:#7aa2d6;
+  --sans:"Inter Tight",system-ui,-apple-system,Segoe UI,sans-serif; --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+  --r:12px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans)}
+button,input,textarea,select{font:inherit;color:inherit}
+a{color:inherit;text-decoration:none}
+.app{display:grid;grid-template-columns:264px 1fr;height:100vh}
+/* sidebar */
+.side{border-right:1px solid var(--line);background:#101010;display:flex;flex-direction:column;padding:14px;gap:6px;overflow:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);margin-bottom:8px}
+.brand .logo{width:28px;height:28px;border-radius:8px;background:var(--sand);display:grid;place-items:center}
+.brand b{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.brand small{margin-left:auto;font:11px var(--mono);color:var(--muted)}
+.nav a{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:10px;color:var(--muted);border:1px solid transparent}
+.nav a:hover{color:var(--text);background:var(--panel)}
+.nav a.on{color:var(--text);background:var(--panel);border-color:var(--line)}
+.nav .count{margin-left:auto;font:11px var(--mono);padding:1px 7px;border-radius:20px;background:var(--orange);color:#1a0c05}
+.label{font:11px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.08em;padding:14px 12px 6px;display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);margin-top:8px}
+.label button{background:none;border:0;color:var(--muted);cursor:pointer;font:11px var(--mono)}
+.label button:hover{color:var(--sand)}
+.plist a{display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:10px;color:var(--muted)}
+.plist a:hover{background:var(--panel);color:var(--text)}
+.plist a.on{background:var(--panel);color:var(--text)}
+.plist .num{font:11px var(--mono);color:var(--dim);width:18px}
+.plist .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plist .pc{font:11px var(--mono);color:var(--dim)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--green);flex:none}
+.dot.paused{background:var(--orange)} .dot.done,.dot.archived{background:var(--dim)}
+/* main */
+.main{overflow:auto;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;gap:10px;padding:18px 32px;border-bottom:1px solid var(--line);font:12px var(--mono);color:var(--muted);position:sticky;top:0;background:rgba(20,20,20,.92);backdrop-filter:blur(6px);z-index:5}
+.top .live{margin-left:auto;display:flex;align-items:center;gap:6px}
+.top .live i{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px rgba(143,191,127,.15)}
+.wrap{padding:28px 32px 60px;max-width:1400px;width:100%}
+h1{font-size:30px;font-weight:500;letter-spacing:-.02em;margin:0 0 6px}
+h1 em{font-style:normal;color:var(--sand)}
+.sub{color:var(--muted);margin:0 0 24px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px}
+.stat{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);padding:16px 18px}
+.stat span{font:11px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.stat b{display:block;font-size:40px;font-weight:500;letter-spacing:-.03em;margin-top:6px}
+.stat.hot{background:var(--orange);border-color:var(--orange);color:#1a0c05}
+.stat.hot span{color:#3d1a08}
+.grid2{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;align-items:start}
+.card{border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
+.card>header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.card>header h3{margin:0;font-size:15px;font-weight:500}
+.card>header .mono{font:11px var(--mono);color:var(--dim)}
+.pcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;padding:16px}
+.pcard{border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:14px;display:flex;flex-direction:column;gap:8px;cursor:pointer;transition:border-color .15s}
+.pcard:hover{border-color:var(--sand)}
+.pcard h4{margin:0;font-size:15px;font-weight:500}
+.pcard p{margin:0;color:var(--muted);font-size:12.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:36px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pcard .row{flex-wrap:nowrap}
+.meta{font:11px var(--mono);color:var(--dim)}
+.meta.on{color:var(--green)}
+.sect{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:6px;font-size:13px}
+.sect:last-child{border-bottom:0}
+.bar{height:6px;border-radius:6px;background:#2a2a2a;overflow:hidden;flex:1}
+.bar i{display:block;height:100%;background:var(--sand);border-radius:6px}
+.pill{font:10.5px var(--mono);padding:2px 8px;border-radius:20px;border:1px solid var(--line2);color:var(--muted);text-transform:uppercase;letter-spacing:.05em;white-space:nowrap}
+.pill.active{color:var(--green);border-color:rgba(143,191,127,.35)}
+.pill.paused,.pill.high{color:var(--orange);border-color:rgba(255,106,43,.4)}
+.pill.stale,.pill.blocked{color:var(--red);border-color:rgba(224,104,90,.5)}
+.pill.low{color:var(--dim)}
+.pill.pass{color:var(--green);border-color:rgba(143,191,127,.35)}
+.pill.notes,.pill.requested{color:var(--orange);border-color:rgba(255,106,43,.4)}
+.pill.fail{color:var(--red);border-color:rgba(224,104,90,.5)}
+a.pill{text-decoration:none}
+.auditrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--line,#2a2926);font-size:13px}
+.promptbox{font:12px var(--mono);background:rgba(255,255,255,.05);border-radius:6px;padding:10px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+.pill.q{background:var(--orange);color:#1a0c05;border-color:var(--orange)}
+.feed{padding:6px 18px 14px;max-height:520px;overflow:auto}
+.ev{display:flex;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line)}
+.ev:last-child{border-bottom:0}
+.av{width:22px;height:22px;flex:none;display:inline-grid;place-items:center;border:1px solid var(--line2);border-radius:7px;background:var(--panel2);font:9.5px var(--mono);color:var(--sand);text-transform:uppercase}
+.av img,.av i{width:14px;height:14px}
+.av i{background:var(--text)}
+.av.me{color:var(--blue)}
+.by{margin-left:auto;display:inline-flex;align-items:center;gap:6px}
+.ev .tx{flex:1;color:#cfcbc2;overflow-wrap:anywhere}
+.ev .tm{font:11px var(--mono);color:var(--dim);white-space:nowrap}
+.ev .pj{color:var(--muted)}
+.empty{padding:28px 18px;color:var(--dim);text-align:center;font-size:13px}
+/* buttons and inputs */
+.btn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:9px;border:1px solid var(--line2);background:var(--panel2);cursor:pointer;font-size:13px;white-space:nowrap}
+.btn:hover{border-color:var(--muted)}
+.btn.sand{background:var(--sand);color:var(--sand-ink);border-color:var(--sand);clip-path:polygon(0 0,calc(100% - 8px) 0,100% 8px,100% 100%,0 100%)}
+.btn.sand:hover{filter:brightness(1.08)}
+.btn.warn{color:var(--orange);border-color:rgba(255,106,43,.45)}
+.btn.ghost{background:none;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{color:var(--text)}
+.btn.sm{padding:5px 10px;font-size:12px}
+.in,textarea.in,select.in{width:100%;background:#141414;border:1px solid var(--line2);border-radius:9px;padding:9px 11px;outline:none}
+.in:focus{border-color:var(--sand)}
+textarea.in{resize:vertical;min-height:70px}
+code.cmd{display:block;font:11px/1.5 var(--mono);background:#141414;border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:var(--sand);word-break:break-all;cursor:pointer}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:14px 16px 0}
+.filters .in{width:auto;padding:6px 10px;font-size:13px}
+.filters input[type=search]{flex:1;min-width:180px}
+.filters.bare{padding:0 0 12px}
+.check{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);cursor:pointer}
+/* project view */
+.phead{display:flex;align-items:flex-start;gap:16px;margin-bottom:18px;flex-wrap:wrap}
+.phead .t{flex:1;min-width:280px}
+.phead h1[contenteditable]:focus,.goal[contenteditable]:focus{outline:1px dashed var(--line2);outline-offset:4px;border-radius:4px}
+.goal{color:var(--muted);margin:0;max-width:760px;white-space:pre-wrap}
+.goal:empty::before,.det:empty::before{content:attr(data-ph);color:var(--dim)}
+.prog{display:flex;align-items:center;gap:12px;margin:0 0 20px}
+.prog .meta{min-width:120px;text-align:right}
+.banner{border:1px solid rgba(255,106,43,.45);background:rgba(255,106,43,.08);color:#ffb48f;padding:10px 14px;border-radius:10px;margin-bottom:16px;font-size:13px}
+.board{display:grid;grid-template-columns:repeat(4,minmax(180px,1fr));gap:10px;margin-bottom:20px}
+.col{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);display:flex;flex-direction:column;min-height:220px;min-width:0}
+.col>h5{margin:0;padding:11px 12px;border-bottom:1px solid var(--line);font:11px var(--mono);text-transform:uppercase;letter-spacing:.07em;color:var(--muted);display:flex;justify-content:space-between}
+.col.over{border-color:var(--sand)}
+.col .list{padding:8px;display:flex;flex-direction:column;gap:8px;flex:1}
+.task{border:1px solid var(--line);background:var(--panel2);border-radius:9px;padding:10px;cursor:grab;display:flex;flex-direction:column;gap:6px}
+.task:hover{border-color:var(--line2)}
+.task.review{border-color:rgba(203,185,148,.5)}
+.pbar{display:flex;align-items:center;gap:8px}
+.pbar .track{flex:1;height:6px;border-radius:99px;background:var(--line);overflow:hidden}
+.pbar .fill{display:block;height:100%;border-radius:99px;background:var(--sand);transition:width .5s ease}
+.pbar .pct{font:11px var(--mono);color:var(--muted);min-width:32px;text-align:right}
+.task.blocked{border-color:rgba(224,104,90,.5)}
+.task .tt{font-size:13px;overflow-wrap:anywhere}
+.task.done .tt{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--dim)}
+.task .det{font-size:12px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;max-height:54px;overflow:hidden;cursor:text;outline:none}
+.task .det:focus{max-height:none;outline:1px dashed var(--line2);outline-offset:3px}
+.task .det:empty{display:none}
+.task:hover .det:empty,.task .det:empty:focus{display:block}
+.wait{font-size:11.5px;color:var(--orange);overflow-wrap:anywhere}
+.reviewinfo{display:flex;flex-direction:column;gap:4px;border-left:2px solid var(--sand);padding-left:8px;font-size:12.5px;color:#cfcbc2;overflow-wrap:anywhere}
+.reviewinfo .sum{white-space:pre-wrap}
+.reviewinfo a{color:var(--sand);text-decoration:underline}
+.reviewinfo code{font:11px var(--mono);color:var(--muted)}
+.task .acts{flex-wrap:nowrap}
+.task .acts .btn{padding:5px 9px}
+/* compact columns: four short cards until expanded */
+.col.compact .task .tt,.col.compact .reviewinfo .sum{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.col.compact .reviewinfo>div:not(.sum),.col.compact .reviewinfo:not(:has(.sum)),.col.compact .task:has(.reviewinfo) .det{display:none}
+.col.compact .task .det{max-height:36px}
+.col.compact .task .det:focus{max-height:none}
+.more{margin:0 8px 8px;padding:6px;border:1px dashed var(--line2);border-radius:8px;background:none;color:var(--muted);font:11px var(--mono);cursor:pointer}
+.more:hover{color:var(--text);border-color:var(--muted)}
+.addtask{padding:8px;border-top:1px solid var(--line)}
+.addtask input{background:transparent;border:0;outline:none;width:100%;padding:4px;font-size:13px}
+.addtask input::placeholder{color:var(--dim)}
+.mshead{display:flex;align-items:center;gap:10px;margin:0 0 8px}
+.mshead h4{margin:0;font-size:15px;font-weight:500}
+.steer{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.kinds{display:flex;gap:6px}
+.kinds button{font:11px var(--mono);padding:4px 10px;border-radius:20px;border:1px solid var(--line2);background:none;color:var(--muted);cursor:pointer;text-transform:uppercase}
+.kinds button.on{background:var(--sand);color:var(--sand-ink);border-color:var(--sand)}
+.note{padding:12px 18px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.note:last-child{border-bottom:0}
+.note .bd,.item .bd{white-space:pre-wrap;overflow-wrap:anywhere}
+.note .resp{border-left:2px solid var(--sand);padding:2px 0 2px 10px;color:#cfcbc2;font-size:13px}
+.note.isq{background:rgba(255,106,43,.05)}
+.item{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.item:last-child{border-bottom:0}
+.stack{display:flex;flex-direction:column;gap:16px;max-width:820px}
+.stack .card{overflow:hidden}
+/* settings */
+.agent{border-bottom:1px solid var(--line)}
+.agent:last-child{border-bottom:0}
+.agent>button{display:flex;align-items:center;gap:12px;width:100%;padding:12px 18px;background:none;border:0;cursor:pointer;text-align:left}
+.agent>button:hover{background:var(--panel2)}
+.agent .nm{flex:1;min-width:0}
+.agent .nm .meta{display:block}
+.agent .chev{color:var(--dim);font:14px var(--mono);width:12px;text-align:center}
+.agent .how{padding:0 18px 16px 58px;display:flex;flex-direction:column;gap:8px;font-size:13px;color:#cfcbc2}
+.agent .how a{color:var(--sand);text-decoration:underline}
+.aic{width:28px;height:28px;flex:none;display:grid;place-items:center;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+.aic img{width:18px;height:18px}
+.aic i{width:18px;height:18px;background:var(--text)}
+code.cmd.block{white-space:pre-wrap}
+.switch{width:42px;height:24px;flex:none;border-radius:20px;border:1px solid var(--line2);background:var(--panel2);position:relative;cursor:pointer;padding:0}
+.switch i{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:left .15s,background .15s}
+.switch[aria-checked="true"]{background:var(--sand);border-color:var(--sand)}
+.switch[aria-checked="true"] i{left:21px;background:var(--sand-ink)}
+.switch:disabled{opacity:.45;cursor:default}
+.kv{display:grid;grid-template-columns:130px 1fr;gap:12px;align-items:baseline}
+.kv>span:last-child{overflow-wrap:anywhere}
+/* modal */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;z-index:50}
+.modal .box{width:min(560px,92vw);max-height:90vh;overflow:auto;border:1px solid var(--line2);border-radius:14px;background:var(--panel);padding:20px;display:flex;flex-direction:column;gap:12px}
+.modal h3{margin:0;font-weight:500}
+.modal label{font:11px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;display:flex;flex-direction:column;gap:6px}
+.modal label.check{font:13px var(--sans);text-transform:none;letter-spacing:0;flex-direction:row}
+.deps{display:flex;flex-direction:column;gap:6px;max-height:130px;overflow:auto}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.toasts{position:fixed;bottom:20px;right:20px;display:flex;flex-direction:column;gap:8px;z-index:60}
+.toast{display:flex;align-items:center;gap:12px;background:var(--sand);color:var(--sand-ink);padding:10px 14px;border-radius:9px;font-size:13px;max-width:420px}
+.toast button{background:none;border:1px solid var(--sand-ink);color:var(--sand-ink);border-radius:7px;padding:2px 10px;cursor:pointer}
+@media (max-width:1100px){.board{grid-template-columns:repeat(4,240px);overflow-x:auto}.grid2{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:760px){.app{grid-template-columns:1fr}.side{display:none}.wrap{padding:20px 16px}.agent .how{padding-left:18px}.kv{grid-template-columns:1fr;gap:2px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side" id="side"></aside>
+  <main class="main">
+    <div class="top"><span id="crumb">CoLoop</span><span class="live"><i></i><span id="clock"></span></span></div>
+    <div class="wrap" id="view"></div>
+  </main>
+</div>
+<div id="layer"></div>
+<div class="toasts" id="toasts"></div>
+<script>
+// Agents shown in Settings. "re" matches the MCP client name first, then the COLOOP_AGENT name.
+const jsonCfg = (root, entry) => JSON.stringify({[root]:{coloop:entry}}, null, 2);
+const stdio = (path, env) => ({command:'node', args:[path], env});
+const flags = (env, flag) => Object.entries(env).map(([k,v])=>`${flag} ${/\s/.test(v)?`"${k}=${v}"`:`${k}=${v}`} `).join('');
+const AGENTS = [
+  {id:'claude', name:'Claude Code', icon:'claudecode', re:/claude[- _]?code/i, how:'Run this once in a terminal.',
+    code:(p,env)=>{ const e={...env}; delete e.COLOOP_AGENT; return `claude mcp add coloop -s user ${flags(e,'-e')}-- node "${p}"`; }, docs:'https://code.claude.com/docs/en/mcp'},
+  {id:'codex', name:'Codex CLI', icon:'codex', re:/codex/i, how:'Run this once in a terminal.',
+    code:(p,env)=>`codex mcp add coloop ${flags(env,'--env')}-- node "${p}"`, docs:'https://developers.openai.com/codex/mcp'},
+  {id:'antigravity', name:'Antigravity', icon:'antigravity', re:/antigravity/i, how:'In the agent panel open MCP Servers, Manage MCP Servers, View raw config (file: ~/.gemini/config/mcp_config.json). Add this entry.',
+    code:(p,env)=>jsonCfg('mcpServers', stdio(p,env)), docs:'https://antigravity.google/docs/mcp/'},
+  {id:'gemini', name:'Gemini CLI', icon:'geminicli', re:/gemini/i, how:'Add this to ~/.gemini/settings.json, then restart Gemini CLI.',
+    code:(p,env)=>jsonCfg('mcpServers', stdio(p,env)), docs:'https://www.geminicli.com/docs/tools/mcp-server'},
+  {id:'cursor', name:'Cursor', icon:'cursor', mono:true, re:/cursor/i, how:'Add this to ~/.cursor/mcp.json (or .cursor/mcp.json in one project).',
+    code:(p,env)=>jsonCfg('mcpServers', {type:'stdio', ...stdio(p,env)}), docs:'https://cursor.com/docs/mcp'},
+  {id:'vscode', name:'GitHub Copilot (VS Code)', icon:'githubcopilot', mono:true, re:/visual studio code|vs ?code|copilot/i, how:'In the Command Palette run "MCP: Open User Configuration" and add this.',
+    code:(p,env)=>jsonCfg('servers', {type:'stdio', ...stdio(p,env)}), docs:'https://code.visualstudio.com/docs/agents/reference/mcp-configuration'},
+  {id:'windsurf', name:'Windsurf (Devin Desktop)', icon:'windsurf', mono:true, re:/windsurf|devin/i, how:'Add this to %USERPROFILE%\\.codeium\\windsurf\\mcp_config.json, then refresh MCP servers.',
+    code:(p,env)=>jsonCfg('mcpServers', stdio(p,env)), docs:'https://fast.io/resources/windsurf-mcp-setup-guide/', docsLabel:'Third-party guide'},
+  {id:'opencode', name:'OpenCode', icon:'opencode', mono:true, re:/opencode/i, how:'Add this to opencode.json (global: ~/.config/opencode/opencode.json). Newer v2 releases nest servers under "mcp.servers".',
+    code:(p,env)=>jsonCfg('mcp', {type:'local', command:['node',p], environment:env, enabled:true}), docs:'https://opencode.ai/docs/mcp-servers'},
+  {id:'hermes', name:'Hermes Agent', icon:'hermesagent', mono:true, re:/hermes/i, how:'Add this to ~/.hermes/config.yaml, then run /reload-mcp.',
+    code:(p,env)=>`mcp_servers:\n  coloop:\n    command: node\n    args: [${JSON.stringify(p)}]\n    env:\n${Object.entries(env).map(([k,v])=>`      ${k}: ${JSON.stringify(v)}`).join('\n')}`, docs:'https://hermes-agent.nousresearch.com/docs/reference/mcp-config-reference'},
+  {id:'openclaw', name:'OpenClaw', icon:'openclaw', re:/openclaw/i, how:'Run this once in a terminal.',
+    code:(p,env)=>`openclaw mcp add coloop --command node --arg "${p}" ${flags(env,'--env')}`.trim(), docs:'https://docs.openclaw.ai/tools/mcp'},
+];
+const SNIPPET = `## CoLoop
+This project is tracked on CoLoop (MCP server "coloop"). At the start of a session call list_projects and use the project whose folder matches this repo (create it with a task breakdown and this folder if missing). Call get_project before each task, act on open notes and directives first and fold each one. Call claim_task before working on a task, and pick another if someone else holds it. Move tasks as you work, and when moving one to review add a short summary and links. Post short updates (with task_id on long tasks). Use ask_owner for decisions only the owner can make, with wait: true if you cannot continue without the answer. Group larger work with add_milestone and milestone_id, and mark dependencies with blocked_by. If the project is paused or archived, stop and say so.`;
+let info = null;
+let openAgent = 'claude';
+const COLS = [['todo','To do'],['doing','Doing'],['done','Done'],['blocked','Blocked']];
+// A finished task waits for approval inside the Done column. Internally that is status 'review'.
+const colOf = t => t.status==='review' ? 'done' : t.status;
+const pctOf = t => Math.max(0, Math.min(100, Math.round(Number(t.progress)||0)));
+const P_STATUS = ['active','paused','done','archived'];
+const STALE_MS = 4*3600e3, ACTIVE_MS = 5*60e3, DAY = 864e5;
+let S = {projects:[],tasks:[],notes:[],events:[],agents:[],trash:{projects:[],tasks:[]}};
+let noteKind = 'note';
+let pendingRender = false;
+let showArchived = false;
+let groupByMs = false;
+const COMPACT_N = 4;
+const openCols = new Set(); // board columns the owner has expanded
+const blank = () => ({q:'',status:'',priority:'',blocked:false});
+let homeF = blank(), boardF = blank(), boardFor = '';
+let seenNeeds = null;
+let stream = null, askingToken = false;
+
+const $ = (s, r=document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* access token (only used when the server sets COLOOP_TOKEN) */
+function storedToken(){ return localStorage.getItem('coloopToken') || ''; }
+(function(){ const u=new URL(location.href), t=u.searchParams.get('token'); if(t){ localStorage.setItem('coloopToken',t); u.searchParams.delete('token'); history.replaceState(null,'',u); } })();
+const authHeaders = () => storedToken() ? {Authorization:'Bearer '+storedToken()} : {};
+const withToken = path => storedToken() ? path+'?token='+encodeURIComponent(storedToken()) : path;
+async function askToken(){
+  if (askingToken) return; askingToken = true;
+  const v = await ask('This board needs an access token.',{input:true,ok:'Connect',placeholder:'Paste the value of COLOOP_TOKEN'});
+  askingToken = false;
+  if (v && v.trim()){ localStorage.setItem('coloopToken', v.trim()); connect(); load(); }
+}
+
+async function api(method, path, body){
+  let r, j;
+  try {
+    r = await fetch(path,{method,headers:{'Content-Type':'application/json',...authHeaders()},body:method==='GET'?undefined:JSON.stringify({actor:'me',...body})});
+    j = await r.json();
+  } catch { toast('CoLoop is not reachable. Is the server running?'); return null; }
+  if (r.status===401){ askToken(); return null; }
+  if (!r.ok){ toast(j.error || 'Something went wrong'); return null; }
+  return j;
+}
+function fmt(iso){
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Lagos',day:'2-digit',month:'short',hour:'numeric',minute:'2-digit',hour12:true}).formatToParts(new Date(iso)).map(x=>[x.type,x.value]));
+  return `${p.day} ${p.month}, ${p.hour}:${p.minute} ${(p.dayPeriod||'').toUpperCase()}`;
+}
+function ago(iso){
+  const s = (Date.now()-new Date(iso))/1000;
+  if (s<60) return 'just now'; if (s<3600) return Math.floor(s/60)+' min ago'; if (s<86400) return Math.floor(s/3600)+' h ago';
+  return fmt(iso);
+}
+function toast(msg, undo){
+  const t=document.createElement('div'); t.className='toast'; t.textContent=msg;
+  if (undo){ const b=document.createElement('button'); b.textContent='Undo'; b.onclick=()=>{ t.remove(); undo(); }; t.appendChild(b); }
+  $('#toasts').appendChild(t); setTimeout(()=>t.remove(), undo?8000:2600);
+}
+function copy(text){ navigator.clipboard.writeText(text).then(()=>toast('Copied')); }
+
+/* derived data */
+const proj = id => S.projects.find(p=>p.id===id);
+const projName = id => (proj(id)||{}).name || '';
+const taskById = id => S.tasks.find(t=>t.id===id);
+const tasksOf = id => S.tasks.filter(t=>t.projectId===id);
+const progress = id => { const ts=tasksOf(id); const d=ts.filter(t=>t.status==='done').length; return {d,n:ts.length,pct:ts.length?Math.round(d/ts.length*100):0}; };
+const within = (iso, ms) => !!iso && Date.now()-new Date(iso) < ms;
+const isStale = t => t.status==='doing' && !within(t.updatedAt, STALE_MS);
+const waitingOn = t => t.status==='done' ? [] : (t.blockedBy||[]).map(taskById).filter(x=>x && x.status!=='done');
+const doneThisWeek = list => list.filter(t=>t.status==='done' && within(t.statusAt, 7*DAY)).length;
+const liveProjects = () => S.projects.filter(p=>p.status!=='archived');
+const inLive = x => { const p=proj(x.projectId); return !!p && p.status!=='archived'; };
+const who = a => a==='me' ? 'you' : a;
+function presence(p){
+  if (!p.lastAgentAt) return '';
+  return within(p.lastAgentAt, ACTIVE_MS) ? '<span class="meta on">Active now</span>' : `<span class="meta" title="${fmt(p.lastAgentAt)}">Last seen ${ago(p.lastAgentAt)}</span>`;
+}
+function needsYou(){
+  const qs = S.notes.filter(n=>n.from==='agent' && n.status==='open' && inLive(n));
+  const rv = S.tasks.filter(t=>(t.status==='review' || t.status==='blocked') && inLive(t));
+  const st = S.tasks.filter(t=>isStale(t) && inLive(t));
+  return {qs, rv, st, count: qs.length+rv.length+st.length};
+}
+function route(){
+  const h=location.hash.slice(1)||'/'; const m=h.match(/^\/p\/(\w+)/);
+  if (m) return {name:'project',id:m[1]};
+  const name = {'/needs':'needs','/digest':'digest','/trash':'trash','/settings':'settings'}[h];
+  return {name:name||'home'};
+}
+
+/* loading and rendering */
+async function load(){
+  const s = await api('GET','/api/state'); if (!s) return;
+  S = s;
+  const n = needsYou();
+  document.title = (n.count ? `(${n.count}) ` : '') + 'CoLoop';
+  browserNotify(n);
+  render();
+}
+function browserNotify(n){
+  const items = [...n.qs.map(q=>[q.id, `${q.actor} asks: ${q.body}`]), ...n.rv.map(t=>[t.id+t.status, `${t.status==='review'?'Ready for your check':'Blocked'}: ${t.title}`])];
+  if (seenNeeds && document.hidden && window.Notification && Notification.permission==='granted')
+    items.filter(([k])=>!seenNeeds.has(k)).slice(0,3).forEach(([k,body])=>new Notification('CoLoop',{body,tag:k}));
+  seenNeeds = new Set(items.map(x=>x[0]));
+}
+// Re-renders wait while a dialog is open or a field is in use, so typing is never wiped.
+function busy(){
+  if ($('#layer').innerHTML) return true;
+  const a = document.activeElement;
+  return !!a && (a.tagName==='TEXTAREA' || (a.tagName==='INPUT' && a.type!=='checkbox' && a.value) || a.classList.contains('filter') || a.isContentEditable);
+}
+function render(){
+  if (busy()){ pendingRender = true; return; }
+  pendingRender = false;
+  const drafts = [...document.querySelectorAll('#view textarea[id]')].filter(t=>t.value).map(t=>[t.id,t.value]);
+  renderSide(); const r = route();
+  ({project:()=>renderProject(r.id), needs:renderNeeds, digest:renderDigest, trash:renderTrash, settings:renderSettings, home:renderHome})[r.name]();
+  drafts.forEach(([id,v])=>{ const el=document.getElementById(id); if(el) el.value=v; });
+}
+function redraw(){ document.activeElement?.blur(); render(); }
+document.addEventListener('focusout', ()=> setTimeout(()=>{ if (pendingRender) render(); }, 150));
+
+function renderSide(){
+  const r = route(), n = needsYou().count;
+  const trashed = S.trash.projects.length + S.trash.tasks.length;
+  const archived = S.projects.length - liveProjects().length;
+  const nav = (name, href, icon, label, count) => `<a href="${href}" class="${r.name===name?'on':''}">${ico(icon)} ${label} ${count?`<span class="count">${count}</span>`:''}</a>`;
+  $('#side').innerHTML = `
+    <div class="brand"><div class="logo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1b1b1b" stroke-width="2.4" stroke-linecap="round"><path d="M17 7a7 7 0 1 0 2 5"/><path d="M19 3v4h-4"/></svg></div><b>CoLoop</b><small>v1.0</small></div>
+    <nav class="nav">
+      ${nav('home','#/','grid','Overview')}
+      ${nav('needs','#/needs','bell','Needs you',n)}
+      ${nav('digest','#/digest','day','Daily digest')}
+      ${nav('trash','#/trash','bin',`Trash${trashed?` <span class="meta">${trashed}</span>`:''}`)}
+      ${nav('settings','#/settings','gear','Settings')}
+    </nav>
+    <div class="label">Projects <button onclick="newProject()">+ New</button></div>
+    <div class="plist">${S.projects.map((p,i)=>{ if(p.status==='archived'&&!showArchived) return ''; const g=progress(p.id); return `<a href="#/p/${p.id}" class="${r.id===p.id?'on':''}"><span class="num">${String(i+1).padStart(2,'0')}</span><span class="dot ${esc(p.status)}"></span><span class="nm">${esc(p.name)}</span><span class="pc">${g.pct}%</span></a>`}).join('') || '<div class="empty" style="padding:10px 12px;text-align:left">No projects here.</div>'}</div>
+    ${archived?`<label class="check" style="padding:4px 12px"><input type="checkbox" ${showArchived?'checked':''} onchange="showArchived=this.checked;redraw()"> Show archived (${archived})</label>`:''}`;
+}
+function ico(n){
+  const p = {grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    bell:'<path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+    day:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    bin:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+    gear:'<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'}[n];
+  return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+}
+const agentIcon = x => x.mono ? `<i style="-webkit-mask:url(/icons/${x.icon}.svg) center/contain no-repeat;mask:url(/icons/${x.icon}.svg) center/contain no-repeat"></i>` : `<img src="/icons/${x.icon}.svg" alt="">`;
+// Small square showing who did something: the agent's icon, initials for unknown agents, a person for the owner.
+function avatar(name){
+  if (name==='me') return `<span class="av me" role="img" aria-label="You" title="You"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>`;
+  const seen = (S.agents||[]).filter(a=>a.name===name).sort((a,b)=>!!b.client-!!a.client || b.lastSeenAt.localeCompare(a.lastSeenAt))[0];
+  const x = agentOf({name, client: seen?.client||''});
+  const initials = name.split(/[\s_-]+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('') || '?';
+  return `<span class="av" role="img" aria-label="${esc(name)}" title="${esc(name)}">${x?agentIcon(x):esc(initials)}</span>`;
+}
+function evRow(e, showProj){
+  return `<div class="ev">${avatar(e.actor)}<span class="tx">${esc(e.text)}${showProj?` <span class="pj">· ${esc(projName(e.projectId))}</span>`:''}</span><span class="tm" title="${fmt(e.createdAt)}">${ago(e.createdAt)}</span></div>`;
+}
+function filterBar(which, statusOpts){
+  const f = which==='home' ? homeF : boardF, v = which==='home' ? 'homeF' : 'boardF';
+  const opt = (val,label,cur) => `<option value="${val}" ${cur===val?'selected':''}>${label}</option>`;
+  return `<div class="filters ${which==='board'?'bare':''}">
+    <input type="search" class="in filter" id="q_${which}" placeholder="${which==='home'?'Search projects and tasks':'Search tasks'}" value="${esc(f.q)}" oninput="${v}.q=this.value;refilter()">
+    <select class="in filter" onchange="${v}.status=this.value;refilter()">${opt('','Any status',f.status)}${statusOpts.map(([k,l])=>opt(k,l,f.status)).join('')}</select>
+    <select class="in filter" onchange="${v}.priority=this.value;refilter()">${opt('','Any priority',f.priority)}${[['high','High'],['med','Medium'],['low','Low']].map(([k,l])=>opt(k,l,f.priority)).join('')}</select>
+    <label class="check"><input type="checkbox" class="filter" ${f.blocked?'checked':''} onchange="${v}.blocked=this.checked;refilter()"> Blocked only</label>
+  </div>`;
+}
+function refilter(){
+  const r = route();
+  if (r.name==='project') $('#boardBox').innerHTML = boardHtml(r.id);
+  else if (r.name==='home') $('#homeList').innerHTML = projectCards();
+}
+const isBlocked = t => t.status==='blocked' || waitingOn(t).length>0;
+const matches = (q, ...texts) => !q.trim() || texts.join(' ').toLowerCase().includes(q.trim().toLowerCase());
+function taskMatches(t, f){
+  return matches(f.q, t.title, t.detail, t.agent) && (!f.status || colOf(t)===f.status) && (!f.priority || t.priority===f.priority) && (!f.blocked || isBlocked(t));
+}
+function projectCards(){
+  const f = homeF;
+  const list = S.projects.filter(p=>{
+    if (f.status ? p.status!==f.status : p.status==='archived' && !showArchived) return false;
+    const ts = tasksOf(p.id);
+    if (!matches(f.q, p.name, p.goal, ...ts.flatMap(t=>[t.title,t.detail]))) return false;
+    if (f.priority && p.priority!==f.priority && !ts.some(t=>t.priority===f.priority && t.status!=='done')) return false;
+    return !f.blocked || ts.some(isBlocked);
+  });
+  if (!list.length) return `<div class="empty">${S.projects.length?'No projects match.':'No projects yet. Start one here, or ask an agent to create one once it is connected in <a href="#/settings" style="color:var(--sand)">Settings</a>.'}</div>`;
+  return `<div class="pcards">${list.map(p=>{ const g=progress(p.id); return `
+    <div class="pcard" onclick="location.hash='#/p/${p.id}'">
+      <div class="row"><h4 style="flex:1">${esc(p.name)}</h4><span class="pill ${esc(p.status)}">${esc(p.status)}</span></div>
+      <p>${esc(p.goal)||'<span style="color:var(--dim)">No goal written yet.</span>'}</p>
+      <div class="row"><div class="bar"><i style="width:${g.pct}%"></i></div><span class="meta">${g.d}/${g.n}</span></div>
+      <div class="row"><span class="meta" style="flex:1">${doneThisWeek(tasksOf(p.id))} done this week</span>${presence(p)}</div>
+      <div class="meta">By ${esc(who(p.createdBy))} · updated ${ago(p.updatedAt)}</div>
+    </div>`}).join('')}</div>`;
+}
+
+function renderHome(){
+  $('#crumb').textContent = '00 / Overview';
+  const live = liveProjects(), liveTasks = S.tasks.filter(inLive);
+  const active = live.filter(p=>p.status==='active').length;
+  const doing = liveTasks.filter(t=>t.status==='doing').length;
+  const n = needsYou().count;
+  const hr = new Date().getHours();
+  const greet = hr<12?'Good morning':hr<17?'Good afternoon':'Good evening';
+  $('#view').innerHTML = `
+    <h1 style="margin-bottom:24px"><em>${greet}.</em></h1>
+    <div class="stats">
+      <div class="stat"><span>Active projects</span><b>${active}</b></div>
+      <div class="stat"><span>Tasks in progress</span><b>${doing}</b></div>
+      <a href="#/needs" class="stat ${n?'hot':''}"><span>Needs you</span><b>${n}</b></a>
+      <div class="stat"><span>Done this week</span><b>${doneThisWeek(S.tasks)}</b></div>
+    </div>
+    <div class="grid2">
+      <section class="card"><header><h3>Projects</h3><button class="btn sand sm" onclick="newProject()">+ New project</button></header>
+        ${filterBar('home', P_STATUS.map(s=>[s, s[0].toUpperCase()+s.slice(1)]))}
+        <div id="homeList">${projectCards()}</div>
+      </section>
+      <section class="card"><header><h3>Activity</h3><span class="mono">ALL PROJECTS</span></header>
+        <div class="feed">${S.events.slice(-30).reverse().map(e=>evRow(e,true)).join('')||'<div class="empty">Quiet so far.</div>'}</div>
+      </section>
+    </div>`;
+}
+
+function reviewInfo(t){
+  if (!t.summary && !(t.links||[]).length) return '';
+  const link = l => /^https?:\/\//i.test(l) ? `<a href="${esc(l)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(l)}</a>` : `<code>${esc(l)}</code>`;
+  return `<div class="reviewinfo">${t.summary?`<div class="sum">${esc(t.summary)}</div>`:''}${(t.links||[]).map(l=>`<div>${link(l)}</div>`).join('')}</div>`;
+}
+const reviewButtons = id => `<button class="btn sand sm" onclick="event.stopPropagation();approve('${id}')">Approve</button><button class="btn sm" onclick="event.stopPropagation();sendBack('${id}')" title="Send back to the agent with a note">Back</button>`;
+function questionItem(q){
+  return `<div class="item"><div class="row"><span class="pill q">Question</span><span class="meta">${esc(q.actor)} · ${esc(projName(q.projectId))} · ${ago(q.createdAt)}</span></div>
+    <div class="bd">${esc(q.body)}</div>
+    <textarea class="in" id="ans_${q.id}" placeholder="Your answer"></textarea>
+    <div class="row"><button class="btn sand sm" onclick="answer('${q.id}')">Send answer</button></div></div>`;
+}
+function checkItem(t){
+  const stale = isStale(t);
+  const actions = t.status==='review' ? reviewButtons(t.id)
+    : t.status==='blocked' ? `<button class="btn sm" onclick="setTask('${t.id}','todo')">Unblock</button>`
+    : `<button class="btn sm" onclick="setTask('${t.id}','todo')">Move to To do</button>`;
+  return `<div class="item"><div class="row"><span class="pill ${stale?'stale':t.status==='blocked'?'blocked':''}">${stale?'stale':t.status==='review'?'to approve':t.status}</span><span class="meta">${esc(projName(t.projectId))}${t.agent?' · '+esc(t.agent):''} · ${stale?'no update since '+fmt(t.updatedAt):ago(t.statusAt)}</span></div>
+    <div>${esc(t.title)}</div>${t.detail?`<div class="meta" style="white-space:pre-wrap">${esc(t.detail)}</div>`:''}${t.status==='review'?reviewInfo(t):''}
+    <div class="row">${actions}<button class="btn ghost sm" onclick="location.hash='#/p/${t.projectId}'">Open project</button></div></div>`;
+}
+function renderNeeds(){
+  $('#crumb').textContent = '00 / Needs you';
+  const {qs, rv, st} = needsYou();
+  $('#view').innerHTML = `
+    <h1>Needs <em>you.</em></h1>
+    <p class="sub">Questions from your agents, work waiting for your check and tasks that have gone quiet.</p>
+    <div class="grid2">
+      <section class="card"><header><h3>Questions</h3><span class="mono">${qs.length} OPEN</span></header>
+        ${qs.map(questionItem).join('')||'<div class="empty">No open questions.</div>'}
+      </section>
+      <section class="card"><header><h3>Waiting for your check</h3><span class="mono">${rv.length+st.length}</span></header>
+        ${[...rv,...st].map(checkItem).join('')||'<div class="empty">Nothing to check.</div>'}
+      </section>
+    </div>`;
+}
+
+function renderDigest(){
+  $('#crumb').textContent = '00 / Daily digest';
+  const n = needsYou();
+  const line = (label, items) => items.length ? `<div class="sect"><span class="meta">${label} (${items.length})</span>${items.map(x=>`<div>${esc(x)}</div>`).join('')}</div>` : '';
+  const blocks = liveProjects().map(p=>{
+    const mine = x => x.projectId===p.id, ts = tasksOf(p.id);
+    const done = ts.filter(t=>t.status==='done' && within(t.statusAt,DAY)).map(t=>t.title);
+    const blocked = ts.filter(t=>t.status==='blocked' && within(t.statusAt,DAY)).map(t=>t.title);
+    const needs = [...n.qs.filter(mine).map(q=>'Answer: '+q.body), ...n.rv.filter(mine).map(t=>(t.status==='review'?'Check: ':'Unblock: ')+t.title), ...n.st.filter(mine).map(t=>'Gone quiet: '+t.title)];
+    const asked = S.notes.filter(q=>mine(q) && q.from==='agent' && within(q.createdAt,DAY)).map(q=>q.body+(q.status==='open'?'':' (answered)'));
+    if (!done.length && !blocked.length && !needs.length && !asked.length) return '';
+    return `<section class="card"><header><h3><a href="#/p/${p.id}">${esc(p.name)}</a></h3><span class="mono">${done.length} DONE</span></header>
+      ${line('Done',done)}${line('Blocked',blocked)}${line('Needs you',needs)}${line('New questions',asked)}</section>`;
+  }).join('');
+  $('#view').innerHTML = `<h1>Daily <em>digest.</em></h1><p class="sub">The last 24 hours, up to ${fmt(new Date().toISOString())} Lagos.</p>
+    <div class="stack">${blocks||'<section class="card"><div class="empty">Nothing happened in the last 24 hours, and nothing needs you.</div></section>'}</div>`;
+}
+
+function renderTrash(){
+  $('#crumb').textContent = '00 / Trash';
+  const row = (kind, x, name, extra) => `<div class="item"><div class="row"><span class="pill">${kind}</span><span style="flex:1">${esc(name)}</span><span class="meta">${extra}deleted ${ago(x.deletedAt)}</span><button class="btn sm" onclick="restore('${kind}','${x.id}')">Restore</button></div></div>`;
+  const rows = [...S.trash.projects.map(p=>row('project',p,p.name,'')), ...S.trash.tasks.map(t=>row('task',t,t.title,esc(projName(t.projectId))+' · '))].join('');
+  $('#view').innerHTML = `<h1>Trash.</h1><p class="sub">Deleted projects and tasks stay here for 30 days, then they are removed for good.</p>
+    <div class="stack"><section class="card">${rows||'<div class="empty">Trash is empty.</div>'}</section></div>`;
+}
+
+async function loadInfo(){ const r = await api('GET','/api/info'); if (r){ info = r; render(); } }
+const agentOf = a => (a.client && AGENTS.find(x=>x.re.test(a.client))) || (!(a.client && /^claude code$/i.test(a.name)) && AGENTS.find(x=>x.re.test(a.name))) || null;
+function agentEnv(x){
+  const env = {COLOOP_AGENT: x.name.replace(/ \(.*\)$/,'')};
+  if (info.port !== 4477) env.COLOOP_URL = 'http://localhost:'+info.port;
+  return env;
+}
+const agentCode = id => { const x = AGENTS.find(a=>a.id===id); return x.code(info.mcpPath, agentEnv(x)); };
+async function connectAgent(id){
+  const b = $('#cn_'+id); if (b){ b.disabled = true; b.textContent = 'Connecting...'; }
+  const r = await api('POST',`/api/connect/${id}`,{});
+  if (r) toast(r.message);
+  if (b){ b.disabled = false; b.textContent = 'Connect in one click'; }
+}
+function seenPill(list){
+  if (!list.length) return '<span class="pill low">Not connected</span>';
+  return `<span class="pill active">${within(list[0].lastSeenAt, ACTIVE_MS)?'Active now':'Connected'}</span>`;
+}
+const seenLine = list => list.length ? `<span class="meta" title="${fmt(list[0].lastSeenAt)}">${esc([...new Set(list.map(a=>a.name))].join(', '))} · last seen ${ago(list[0].lastSeenAt)}</span>` : '';
+function agentsCard(){
+  const seen = [...(S.agents||[])].sort((a,b)=>b.lastSeenAt.localeCompare(a.lastSeenAt));
+  const mine = x => seen.filter(a=>agentOf(a)===x);
+  const others = seen.filter(a=>!agentOf(a));
+  const connected = AGENTS.filter(x=>mine(x).length).length;
+  const rows = AGENTS.map(x=>{
+    const list = mine(x), open = openAgent===x.id;
+    return `<div class="agent"><button aria-expanded="${open}" onclick="openAgent=openAgent==='${x.id}'?'':'${x.id}';redraw()">
+        <span class="aic">${agentIcon(x)}</span><span class="nm">${esc(x.name)}${seenLine(list)}</span>${seenPill(list)}<span class="chev">${open?'−':'+'}</span></button>
+      ${open?`<div class="how"><div>${esc(x.how)}</div><code class="cmd block" onclick="copy(agentCode('${x.id}'))" title="Click to copy">${esc(agentCode(x.id))}</code>
+        <div class="row">${(info.connectable||[]).includes(x.id)?`<button class="btn sm sand" id="cn_${x.id}" onclick="connectAgent('${x.id}')">Connect in one click</button>`:''}<button class="btn sm" onclick="copy(agentCode('${x.id}'))">Copy</button><a href="${x.docs}" target="_blank" rel="noopener">${x.docsLabel||'Official docs'}</a></div></div>`:''}</div>`;
+  }).join('');
+  return `<section class="card"><header><h3>Connect your agents</h3><span class="mono">${connected} OF ${AGENTS.length} CONNECTED</span></header>
+    <div class="item"><div>Add the CoLoop MCP server to an agent. It can then start projects, break down tasks and post progress here.</div><div class="meta">Connected means the agent has talked to this board at least once. It shows up the next time the agent starts.${info.tokenRequired?' This board needs a token: also give each agent COLOOP_TOKEN.':''}</div></div>
+    ${rows}
+    ${others.length?`<div class="item"><div class="meta">Other agents seen on this board</div>${others.map(a=>`<div class="row"><span style="flex:1">${esc(a.name)}${a.client?` <span class="meta">${esc(a.client)}</span>`:''}</span><span class="meta" title="${fmt(a.lastSeenAt)}">last seen ${ago(a.lastSeenAt)}</span></div>`).join('')}</div>`:''}
+  </section>`;
+}
+async function toggleAutostart(){
+  const r = await api('POST','/api/autostart',{enabled:!info.autostart.enabled});
+  if (r){ info.autostart = r; toast(r.enabled?'CoLoop will start when you sign in':'Start at sign-in turned off'); redraw(); }
+}
+function startupCard(){
+  const a = info.autostart;
+  return `<section class="card"><header><h3>Startup</h3></header>
+    <div class="item"><div class="row" style="flex-wrap:nowrap"><span style="flex:1">Start CoLoop when you sign in to Windows</span><span class="meta ${a.enabled?'on':''}">${a.enabled?'ON':'OFF'}</span><button class="switch" role="switch" aria-checked="${a.enabled}" aria-label="Start CoLoop when you sign in" ${a.supported?'':'disabled'} onclick="toggleAutostart()"><i></i></button></div>
+    <div class="meta">${!a.supported?'Only available on Windows.':a.enabled?`Runs the board hidden at http://localhost:4477. Shortcut: ${esc(a.path)}`:'Turning this on adds a shortcut to your Startup folder that runs the board hidden at http://localhost:4477. Turning it off removes the shortcut.'}</div></div>
+  </section>`;
+}
+function boardCard(){
+  const kv = (k,v) => `<div class="kv"><span class="meta">${k}</span><span>${v}</span></div>`;
+  const b = info.backups;
+  return `<section class="card"><header><h3>About this board</h3></header>
+    <div class="item">
+      ${kv('Address', esc(location.origin))}
+      ${kv('Version', `CoLoop ${esc(info.version)} on Node ${esc(info.node)}`)}
+      ${kv('Running since', fmt(info.startedAt)+' Lagos')}
+      ${kv('Data folder', esc(info.dataDir))}
+      ${kv('Last backup', b.lastAt?`${fmt(b.lastAt)} · ${b.count} kept`:'None yet')}
+      ${kv('Access', info.tokenRequired?'Token required':`No token. Listening on ${esc(info.host)} only.`)}
+      ${kv('On the board', `${S.projects.length} project${S.projects.length===1?'':'s'}, ${S.tasks.length} task${S.tasks.length===1?'':'s'}`)}
+    </div>
+    <div class="item"><div class="meta">Optional settings, read when the server or an agent starts</div>
+      ${kv('COLOOP_PORT', 'Server port (default 4477)')}
+      ${kv('COLOOP_TOKEN', 'Require a token on the board and give the same one to agents')}
+      ${kv('COLOOP_HOST', 'Listen beyond this computer, only with a token')}
+      ${kv('COLOOP_AGENT', 'Name an agent shows in activity and task claims')}
+      ${kv('COLOOP_URL', 'Board address an agent connects to')}
+    </div>
+  </section>
+  <section class="card"><header><h3>Instructions for your projects</h3></header>
+    <div class="item"><div>Paste this into a project's CLAUDE.md or AGENTS.md so its agents keep the board current.</div><code class="cmd block" onclick="copy(SNIPPET)" title="Click to copy">${esc(SNIPPET)}</code><div class="row"><button class="btn sm" onclick="copy(SNIPPET)">Copy</button></div></div>
+  </section>`;
+}
+function renderSettings(){
+  $('#crumb').textContent = '00 / Settings';
+  const perm = window.Notification ? Notification.permission : 'unsupported';
+  const head = '<h1>Settings.</h1><p class="sub">Connect your agents and manage this board.</p>';
+  if (!info){ $('#view').innerHTML = head+'<div class="empty">Loading.</div>'; loadInfo(); return; }
+  $('#view').innerHTML = `${head}
+    <div class="stack">
+      ${agentsCard()}
+      ${startupCard()}
+      <section class="card"><header><h3>Backups</h3></header>
+        <div class="item"><div>A copy of the board is saved to data/backups on start and every 24 hours. The last 7 days are kept.</div></div>
+        <div class="item"><div class="row"><button class="btn sand sm" onclick="exportData()">Download export</button><span class="meta">Everything on the board as one JSON file.</span></div></div>
+        <div class="item"><div>Import a JSON export. It replaces the whole board.</div><input type="file" accept=".json,application/json" onchange="importData(this)"></div>
+      </section>
+      <section class="card"><header><h3>Notifications</h3></header>
+        <div class="item"><div class="row"><span style="flex:1">Browser alerts when this tab is in the background</span>${perm==='default'?'<button class="btn sm" onclick="enableAlerts()">Turn on</button>':`<span class="pill ${perm==='granted'?'active':''}">${perm==='granted'?'on':perm==='denied'?'blocked by the browser':'not available'}</span>`}</div></div>
+        <div class="item"><div class="row"><span style="flex:1">Telegram messages</span><span class="pill ${S.telegram?'active':''}">${S.telegram?'on':'off'}</span></div>${S.telegram?'':'<div class="meta">Set COLOOP_TG_TOKEN and COLOOP_TG_CHAT, then restart the server.</div>'}</div>
+      </section>
+      ${storedToken()?`<section class="card"><header><h3>Access</h3></header><div class="item"><div class="row"><span style="flex:1">An access token is saved in this browser.</span><button class="btn sm" onclick="localStorage.removeItem('coloopToken');location.reload()">Forget it</button></div></div></section>`:''}
+      ${boardCard()}
+    </div>`;
+}
+
+function taskCard(t){
+  const waits = waitingOn(t), p = proj(t.projectId);
+  const ms = !groupByMs && (p.milestones||[]).find(m=>m.id===t.milestoneId);
+  const agent = t.agent || (t.createdBy==='me'?'':t.createdBy);
+  return `<div class="task ${t.status}" draggable="true" ondragstart="event.dataTransfer.setData('text','${t.id}')" onclick="editTask('${t.id}')">
+    <div class="tt">${esc(t.title)}</div>
+    <div class="det" contenteditable="true" data-ph="Add detail" onclick="event.stopPropagation()" onfocus="this.parentElement.draggable=false" onblur="this.parentElement.draggable=true;saveDetail('${t.id}',this.innerText)">${esc(t.detail)}</div>
+    ${t.status==='doing'?`<div class="pbar" title="${pctOf(t)}% done"><span class="track"><span class="fill" style="width:${pctOf(t)}%"></span></span><span class="pct">${pctOf(t)}%</span></div>`:''}
+    ${t.status==='review'?reviewInfo(t):''}
+    ${waits.length?`<div class="wait">Waiting on ${esc(waits.map(x=>x.title).join(', '))}</div>`:''}
+    <div class="row">${t.status==='review'?'<span class="pill">to approve</span>':''}${t.priority!=='med'?`<span class="pill ${t.priority}">${t.priority}</span>`:''}${isStale(t)?'<span class="pill stale">stale</span>':''}${auditsOf(t.id).slice(-1).map(auditPill).join('')}${ms?`<span class="meta">${esc(ms.title)}</span>`:''}<span class="by">${agent?avatar(agent):''}${t.claimedAt&&t.status!=='done'?`<span class="meta" title="Claimed ${fmt(t.claimedAt)}">claimed</span>`:''}</span></div>
+    ${t.status==='review'?`<div class="row acts">${reviewButtons(t.id)}</div>`:''}
+  </div>`;
+}
+/* audits */
+const auditsOf = tid => (S.audits||[]).filter(a=>a.taskId===tid && a.status!=='cancelled');
+const reportHref = id => withToken('/report/'+id);
+const VLABEL = {pass:'Pass',notes:'Pass with notes',fail:'Fail'};
+const auditState = a => a.status==='submitted' ? (VLABEL[a.verdict]||a.verdict) : 'Waiting';
+const auditPill = a => `<a class="pill ${a.status==='submitted'?esc(a.verdict):'requested'}" href="${reportHref(a.id)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open the audit report">Audit: ${esc(auditState(a))}</a>`;
+function auditRow(a){
+  const t = a.taskId ? taskById(a.taskId) : null;
+  return `<div class="auditrow">${auditPill(a)}<span style="flex:1">${esc(t?t.title:'Whole project')} <span class="meta">· ${esc(a.status==='submitted'&&a.submittedBy?a.submittedBy:a.auditor)} · ${fmt(a.submittedAt||a.createdAt)}</span></span>
+    ${a.status==='requested'?`${runState(a)}${canRun(a)&&!a.runStartedAt?`<button class="btn sm" onclick="runAudit('${a.id}')">Run now</button>`:''}<button class="btn ghost sm" onclick="showAuditPrompt('${a.id}')">Prompt</button><button class="btn ghost sm" onclick="cancelAudit('${a.id}')">Cancel</button>`:''}
+    ${a.status==='submitted'&&a.taskId&&t&&!a.sentBackAt&&a.verdict!=='pass'?`<button class="btn sm" onclick="auditBack('${a.id}')" title="Return the task to Doing with the findings">Send back with findings</button>`:''}</div>`;
+}
+const canRun = a => (info.runnable||[]).some(k=>new RegExp(k,'i').test(a.auditor));
+const runState = a => a.runError ? `<span class="meta" style="color:var(--bad,#c0392b)" title="${esc(a.runError)}">Could not run</span>` : a.runStartedAt ? `<span class="meta">${a.runDone?'Ran, no report yet':'Running now'}</span>` : '';
+async function runAudit(aid){
+  const a = await api('POST',`/api/audits/${aid}/run`,{});
+  if (a){ toast(`${a.auditor} started. The report appears here when it submits.`); if ($('#layer').innerHTML) closeModal(); }
+}
+const auditPrompt = a => `Audit CoLoop request ${a.id}: call the coloop MCP tool get_audit_request with audit_id "${a.id}", inspect the repo it points to, then call submit_audit with your verdict and findings.`;
+function auditDialog(pid, tid){
+  const t = tid ? taskById(tid) : null, p = proj(pid); if (!p) return;
+  const names = [...new Set(['Codex','Hermes','Claude Code','Gemini CLI','Any agent', ...S.agents.map(a=>a.name).filter(n=>n!=='me')])];
+  modal(`<h3>Audit ${t?'task':'project'}</h3>
+    <div class="meta">${esc(t?t.title:p.name)}${p.folder?` · the auditor inspects <code>${esc(p.folder)}</code>`:' · this project has no folder saved, so the auditor needs the path from you'}</div>
+    <label>Who should audit it<select class="in" id="au_who">${names.map(n=>`<option>${esc(n)}</option>`).join('')}</select></label>
+    <label>Focus (optional)<textarea class="in" id="au_focus" placeholder="Example: check security and that the tests cover the new endpoints."></textarea></label>
+    <div class="row" style="justify-content:flex-end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn sand" onclick="createAudit('${pid}','${tid||''}')">Create audit request</button></div>`);
+}
+async function createAudit(pid, tid){
+  const a = await api('POST','/api/audits',{projectId:pid, taskId:tid||null, auditor:$('#au_who').value, focus:$('#au_focus').value.trim()});
+  if (!a) return;
+  await load();
+  showAuditPrompt(a.id);
+}
+function showAuditPrompt(aid){
+  const a = (S.audits||[]).find(x=>x.id===aid); if (!a) return;
+  modal(`<h3>Hand this to ${esc(a.auditor)}</h3>
+    <div class="meta">${canRun(a)?`Run it now and CoLoop starts ${esc(a.auditor)} in the project folder for you. Or paste`:'Paste'} this line into the auditor's app (for example the Codex App) or terminal. It needs the CoLoop connection set up in Settings.</div>
+    <div class="promptbox" id="au_prompt">${esc(auditPrompt(a))}</div>
+    <div class="meta">When it submits, the report appears here and as a link on the task.</div>
+    <div class="row" style="justify-content:flex-end"><button class="btn ghost" onclick="closeModal()">Close</button><button class="btn ${canRun(a)?'ghost':'sand'}" onclick="copyPrompt()">Copy prompt</button>${canRun(a)?`<button class="btn sand" onclick="runAudit('${a.id}')">Run now</button>`:''}</div>`);
+}
+async function copyPrompt(){
+  const text = $('#au_prompt').innerText;
+  try { await navigator.clipboard.writeText(text); toast('Prompt copied'); }
+  catch { const r=document.createRange(); r.selectNodeContents($('#au_prompt')); const s=getSelection(); s.removeAllRanges(); s.addRange(r); toast('Press Ctrl+C to copy'); }
+}
+async function cancelAudit(aid){ if (await ask('Cancel this audit request?',{ok:'Cancel request'}) && await api('POST',`/api/audits/${aid}/cancel`,{})) toast('Audit request cancelled'); }
+async function auditBack(aid){
+  if (!await ask('Send the task back to Doing? The agent gets the audit findings as a directive.',{ok:'Send back'})) return;
+  if (await api('POST',`/api/audits/${aid}/send-back`,{})){ if ($('#layer').innerHTML) closeModal(); toast('Task sent back with findings'); }
+}
+// ms: undefined for the flat board, '' for "no milestone", otherwise a milestone id.
+const colKey = (pid, status, ms) => `${pid}|${ms===undefined?'*':ms}|${status}`;
+function toggleCol(key){ openCols.has(key) ? openCols.delete(key) : openCols.add(key); redraw(); }
+// True when the compact card cuts something off.
+const trimmed = t => (t.links||[]).length>0 || [t.detail, t.status==='review'?t.summary:''].some(x=>x && (x.length>60 || x.includes('\n')));
+function columns(pid, list, ms){
+  const msArg = ms===undefined ? 'undefined' : `'${ms}'`;
+  return `<div class="board">${COLS.map(([k,label])=>{ const col=list.filter(t=>colOf(t)===k).sort((a,b)=>(b.status==='review')-(a.status==='review')), key=colKey(pid,k,ms), open=openCols.has(key);
+    const shown = open ? col : col.slice(0,COMPACT_N), hidden = col.length-shown.length;
+    const toggle = open ? 'Compact view' : hidden ? `Show ${hidden} more` : col.some(trimmed) ? 'Show details' : '';
+    return `
+    <div class="col ${open?'':'compact'}" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="dropTask(event,'${k}',${msArg})">
+      <h5>${label}<span>${col.length}</span></h5>
+      <div class="list">${shown.map(taskCard).join('')}</div>
+      ${toggle?`<button class="more" aria-expanded="${open}" onclick="toggleCol('${key}')">${toggle}</button>`:''}
+      ${k==='todo'?`<div class="addtask"><input placeholder="+ Add a task, press Enter" onkeydown="if(event.key==='Enter'&&this.value.trim()){addTask('${pid}',this.value.trim(),${msArg});this.value='';}"></div>`:''}
+    </div>`}).join('')}</div>`;
+}
+function boardHtml(pid){
+  const p = proj(pid), ts = tasksOf(pid).filter(t=>taskMatches(t,boardF));
+  const list = [...(p.milestones||[])].sort((a,b)=>a.order-b.order);
+  if (!groupByMs || !list.length) return columns(pid, ts);
+  const group = (m) => {
+    const id = m ? m.id : '';
+    const mine = ts.filter(t=>(t.milestoneId||'')===id), all = tasksOf(pid).filter(t=>(t.milestoneId||'')===id);
+    if (!m && !all.length) return '';
+    return `<div class="mshead"><h4>${m?esc(m.title):'No milestone'}</h4><span class="meta">${all.filter(t=>t.status==='done').length} of ${all.length} done</span>${m?`<button class="btn ghost sm" onclick="delMilestone('${pid}','${id}')">Remove</button>`:''}</div>${columns(pid, mine, id)}`;
+  };
+  return list.map(group).join('') + group(null);
+}
+
+function renderProject(id){
+  const p = proj(id);
+  if (!p){ $('#crumb').textContent='00 / Project'; $('#view').innerHTML = '<div class="empty">Project not found. It may be in Trash.</div>'; return; }
+  if (boardFor!==id){ boardF = blank(); boardFor = id; }
+  const idx = S.projects.indexOf(p)+1;
+  $('#crumb').textContent = `${String(idx).padStart(2,'0')} / ${p.name}`;
+  const g = progress(id);
+  const notes = S.notes.filter(n=>n.projectId===id).slice().reverse();
+  const evs = S.events.filter(e=>e.projectId===id).slice(-40).reverse();
+  const hasMs = (p.milestones||[]).length > 0;
+  $('#view').innerHTML = `
+    <div class="phead"><div class="t">
+      <div class="row" style="margin-bottom:6px"><span class="pill ${esc(p.status)}">${esc(p.status)}</span>${presence(p)}<span class="meta">Started by ${esc(who(p.createdBy))} · ${fmt(p.createdAt)} · ${doneThisWeek(tasksOf(id))} done this week${p.folder?` · <span title="Agents working in this folder use this project">${esc(p.folder)}</span>`:''}</span></div>
+      <h1 contenteditable="true" spellcheck="false" onblur="saveField('${id}','name',this.innerText)">${esc(p.name)}</h1>
+      <p class="goal" contenteditable="true" data-ph="Click to write the goal." onblur="saveField('${id}','goal',this.innerText)">${esc(p.goal)}</p>
+    </div>
+    <div class="row">
+      ${p.status==='paused'?`<button class="btn sand" onclick="setProject('${id}','active')">Resume</button>`:p.status==='active'?`<button class="btn warn" onclick="setProject('${id}','paused')">Pause agents</button>`:''}
+      ${p.status==='active'||p.status==='paused'?`<button class="btn" onclick="setProject('${id}','done')">Mark done</button>`:p.status==='done'?`<button class="btn" onclick="setProject('${id}','active')">Reopen</button>`:''}
+      <button class="btn" onclick="setProject('${id}','${p.status==='archived'?'active':'archived'}')">${p.status==='archived'?'Unarchive':'Archive'}</button>
+      <button class="btn ghost" onclick="delProject('${id}')" title="Move to Trash">Delete</button>
+    </div></div>
+    ${p.status==='paused'?'<div class="banner">Paused. Agents cannot change this project until you resume it. They can still post updates and ask questions.</div>':''}
+    ${p.status==='archived'?'<div class="banner">Archived. Hidden from the overview, and agents cannot change it.</div>':''}
+    <div class="prog"><div class="bar"><i style="width:${g.pct}%"></i></div><span class="meta">${g.d} of ${g.n} done · ${g.pct}%</span></div>
+    ${filterBar('board', COLS)}
+    <div class="row" style="margin-bottom:12px"><button class="btn sm" onclick="addMilestone('${id}')">+ Milestone</button><button class="btn sand sm" onclick="newTask('${id}')">+ Task</button>${hasMs?`<button class="btn sm" onclick="groupByMs=!groupByMs;redraw()">${groupByMs?'Show one board':'Group by milestone'}</button>`:''}</div>
+    <div id="boardBox">${boardHtml(id)}</div>
+    ${p.status==='done'||(S.audits||[]).some(a=>a.projectId===id&&!a.taskId&&a.status!=='cancelled')?(()=>{ const mine=(S.audits||[]).filter(a=>a.projectId===id&&!a.taskId&&a.status!=='cancelled').reverse();
+      return `<section class="card" style="margin-bottom:16px"><header><h3>Project audit</h3>${p.status==='done'?`<button class="btn sm" onclick="auditDialog('${id}','')">Audit project</button>`:''}</header><div class="item">${mine.map(auditRow).join('')||'<div class="meta">Ask another agent to audit the finished project.</div>'}</div></section>`; })():''}
+    <div class="grid2">
+      <section class="card"><header><h3>Notes and steering</h3><span class="mono">AGENTS FOLD THESE IN</span></header>
+        <div class="steer">
+          <div class="kinds"><button class="${noteKind==='note'?'on':''}" onclick="noteKind='note';redraw()">Note</button><button class="${noteKind==='directive'?'on':''}" onclick="noteKind='directive';redraw()">Directive</button></div>
+          <textarea class="in" id="noteBody" placeholder="${noteKind==='directive'?'Tell the agents what to change. Example: drop the dark mode task, focus on payments first.':'Add context, an idea or a link. The agent folds it into the project next time it checks in.'}"></textarea>
+          <div class="row"><button class="btn sand sm" onclick="addNote('${id}')">Add ${noteKind}</button><span class="meta">Agents read open notes before each task.</span></div>
+        </div>
+        ${notes.map(noteRow).join('')||'<div class="empty">No notes yet.</div>'}
+      </section>
+      <section class="card"><header><h3>Activity</h3><span class="mono">${evs.length} EVENTS</span></header>
+        <div class="feed">${evs.map(e=>evRow(e,false)).join('')||'<div class="empty">Quiet so far.</div>'}</div>
+      </section>
+    </div>`;
+}
+function noteRow(n){
+  const q = n.kind==='question';
+  const st = n.status==='open' ? (q?'<span class="pill q">Needs answer</span>':'<span class="pill">Waiting for agent</span>') : `<span class="pill active">${esc(n.status)}</span>`;
+  const receipts = [n.seenAt?`${q?'Answer seen':'Seen'} ${fmt(n.seenAt)}`:'', n.resolvedAt&&n.status!=='open'?`${n.status[0].toUpperCase()+n.status.slice(1)} ${fmt(n.resolvedAt)}`:''].filter(Boolean).join(' · ');
+  return `<div class="note ${q?'isq':''}">
+    <div class="row"><span class="pill">${esc(n.kind)}</span>${st}<span class="meta" style="margin-left:auto">${q?esc(n.actor):'You'} · ${ago(n.createdAt)}</span></div>
+    <div class="bd">${esc(n.body)}</div>
+    ${n.response?`<div class="resp"><span class="meta">${q?'You':'Agent'}:</span> ${esc(n.response)}</div>`:''}
+    ${receipts?`<div class="meta">${esc(receipts)}</div>`:''}
+    ${q&&n.status==='open'?`<textarea class="in" id="ans_${n.id}" placeholder="Your answer"></textarea><div class="row"><button class="btn sand sm" onclick="answer('${n.id}')">Send answer</button></div>`:''}
+    ${!q&&n.status==='open'?`<div class="row"><button class="btn ghost sm" onclick="foldNote('${n.id}')">Mark folded</button><button class="btn ghost sm" onclick="delNote('${n.id}')">Withdraw</button></div>`:''}
+  </div>`;
+}
+
+/* actions */
+function newProject(){
+  modal(`<h3>New project</h3>
+    <label>Name<input class="in" id="np_name" placeholder="Example: OriAde MVP"></label>
+    <label>Goal<textarea class="in" id="np_goal" placeholder="What does done look like?"></textarea></label>
+    <label>First tasks, one per line (optional)<textarea class="in" id="np_tasks" placeholder="Set up the repo&#10;Build the outbox ledger"></textarea></label>
+    <div class="row" style="justify-content:flex-end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn sand" onclick="createProject()">Create project</button></div>`);
+  setTimeout(()=>$('#np_name').focus(),0);
+}
+async function createProject(){
+  const name = $('#np_name').value.trim(); if (!name) return $('#np_name').focus();
+  const tasks = $('#np_tasks').value.split('\n').map(s=>s.trim()).filter(Boolean).map(title=>({title}));
+  const r = await api('POST','/api/projects',{name, goal:$('#np_goal').value.trim(), tasks});
+  if (!r) return;
+  closeModal(); location.hash = '#/p/'+r.project.id; load();
+}
+const setProject = (id,status) => api('PATCH','/api/projects/'+id,{status});
+async function saveField(id,k,v){ v=v.trim(); const p=proj(id); if(p&&p[k]!==v&&(v||k==='goal')){ p[k]=v; await api('PATCH','/api/projects/'+id,{[k]:v}); } else render(); }
+async function saveDetail(id,v){ v=v.trim(); const t=taskById(id); if(t&&(t.detail||'').trim()!==v){ t.detail=v; await api('PATCH','/api/tasks/'+id,{detail:v}); } }
+async function delProject(id){
+  if (!await api('DELETE','/api/projects/'+id)) return;
+  location.hash='#/'; toast('Project moved to Trash', ()=>restore('project',id));
+}
+const restore = async (kind,id) => { if (await api('POST',`/api/${kind}s/${id}/restore`)) toast('Restored'); };
+// A new task lands last in To do, so open that column if compact view would hide it.
+function revealTodo(pid, ms){
+  if (tasksOf(pid).filter(t=>t.status==='todo' && (ms===undefined || (t.milestoneId||'')===ms)).length >= COMPACT_N) openCols.add(colKey(pid,'todo',ms));
+}
+const addTask = (pid,title,ms) => { revealTodo(pid,ms); return api('POST',`/api/projects/${pid}/tasks`,{title, milestoneId: ms||null}); };
+function newTask(pid){
+  const ms = proj(pid).milestones||[];
+  modal(`<h3>New task</h3>
+    <label>Title<input class="in" id="nt_title" placeholder="What needs doing?" onkeydown="if(event.key==='Enter')createTask('${pid}')"></label>
+    <label>Detail (optional)<textarea class="in" id="nt_detail"></textarea></label>
+    <div class="two"><label>Priority<select class="in" id="nt_pri">${['low','med','high'].map(k=>`<option ${k==='med'?'selected':''}>${k}</option>`).join('')}</select></label>
+    ${ms.length?`<label>Milestone<select class="in" id="nt_ms"><option value="">None</option>${ms.map(m=>`<option value="${m.id}">${esc(m.title)}</option>`).join('')}</select></label>`:''}</div>
+    <div class="row" style="justify-content:flex-end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn sand" onclick="createTask('${pid}')">Add task</button></div>`);
+  setTimeout(()=>$('#nt_title')?.focus(),0);
+}
+async function createTask(pid){
+  const title = $('#nt_title').value.trim(); if (!title) return $('#nt_title').focus();
+  const milestoneId = $('#nt_ms')?.value || null;
+  revealTodo(pid, groupByMs && (proj(pid).milestones||[]).length ? milestoneId||'' : undefined);
+  if (await api('POST',`/api/projects/${pid}/tasks`,{title, detail:$('#nt_detail').value.trim(), priority:$('#nt_pri').value, milestoneId})){ closeModal(); load(); toast('Task added to To do'); }
+}
+const setTask = (id,status) => api('PATCH','/api/tasks/'+id,{status});
+async function approve(id){ if (await setTask(id,'done')){ if ($('#layer').innerHTML) closeModal(); toast('Approved and marked done'); } }
+async function sendBack(id){
+  const why = await ask('What should change?',{input:true,ok:'Send back',placeholder:'The agent gets this as a directive.'}); if (why===null) return;
+  const t = taskById(id); if (!t) return;
+  if (!await api('PATCH','/api/tasks/'+id,{status:'doing',note:'sent back'+(why.trim()?': '+why.trim():'')})) return;
+  if (why.trim()) await api('POST',`/api/projects/${t.projectId}/notes`,{kind:'directive',body:`Rework "${t.title}": ${why.trim()}`});
+}
+function dropTask(ev,status,ms){
+  ev.preventDefault(); ev.currentTarget.classList.remove('over');
+  const id=ev.dataTransfer.getData('text'); if (taskById(id)) api('PATCH','/api/tasks/'+id, ms===undefined?{status}:{status, milestoneId: ms||null});
+}
+async function addNote(pid){
+  const el=$('#noteBody'), b=el.value.trim(); if(!b) return el.focus();
+  el.value=''; el.blur();
+  if (await api('POST',`/api/projects/${pid}/notes`,{kind:noteKind,body:b})) toast(noteKind==='directive'?'Directive sent to agents':'Note added'); else el.value=b;
+}
+async function answer(id){
+  const el=$('#ans_'+id), v=el.value.trim(); if(!v) return el.focus();
+  el.value=''; el.blur();
+  if (await api('PATCH','/api/notes/'+id,{status:'answered',response:v})) toast('Answer sent'); else el.value=v;
+}
+const foldNote = id => api('PATCH','/api/notes/'+id,{status:'folded',response:'Marked done by you'});
+const delNote = id => api('PATCH','/api/notes/'+id,{status:'withdrawn'});
+async function addMilestone(pid){
+  const v = await ask('Name the milestone',{input:true,ok:'Add milestone',placeholder:'Example: Beta launch'});
+  if (v && v.trim() && await api('POST',`/api/projects/${pid}/milestones`,{title:v.trim()})) { groupByMs = true; load(); }
+}
+async function delMilestone(pid,mid){
+  if (await ask('Remove this milestone? Its tasks stay on the board.',{ok:'Remove'})) await api('DELETE',`/api/projects/${pid}/milestones/${mid}`);
+}
+function editTask(id){
+  const t = taskById(id); if (!t) return;
+  const p = proj(t.projectId);
+  const evs = S.events.filter(e=>e.taskId===id).slice(-8).reverse();
+  const others = tasksOf(t.projectId).filter(x=>x.id!==id && (x.status!=='done' || t.blockedBy.includes(x.id)));
+  const waits = waitingOn(t);
+  modal(`<h3>Task</h3>
+    ${t.status==='review'?`${reviewInfo(t)||'<div class="meta">No summary was added for this review.</div>'}<div class="row">${reviewButtons(id)}</div>`:''}
+    ${waits.length?`<div class="wait">Waiting on ${esc(waits.map(x=>x.title).join(', '))}</div>`:''}
+    ${t.agent?`<div class="meta">Agent: ${esc(t.agent)}${t.claimedAt?' · claimed '+fmt(t.claimedAt):''}</div>`:''}
+    <label>Title<input class="in" id="et_title" value="${esc(t.title)}"></label>
+    <label>Detail<textarea class="in" id="et_detail">${esc(t.detail)}</textarea></label>
+    ${t.status==='doing'?`<label>Progress <span class="meta" id="et_pv">${pctOf(t)}%</span><input type="range" id="et_prog" min="0" max="100" step="5" value="${pctOf(t)}" oninput="$('#et_pv').textContent=this.value+'%'"></label>`:''}
+    <div class="two"><label>Status<select class="in" id="et_status">${COLS.map(([k,l])=>k==='done'&&t.status==='review'?`<option value="review" selected>Done, to approve</option><option value="done">Done, approved</option>`:`<option value="${k}" ${t.status===k?'selected':''}>${l}</option>`).join('')}</select></label>
+    <label>Priority<select class="in" id="et_pri">${['low','med','high'].map(k=>`<option ${t.priority===k?'selected':''}>${k}</option>`).join('')}</select></label></div>
+    ${(p.milestones||[]).length?`<label>Milestone<select class="in" id="et_ms"><option value="">None</option>${p.milestones.map(m=>`<option value="${m.id}" ${t.milestoneId===m.id?'selected':''}>${esc(m.title)}</option>`).join('')}</select></label>`:''}
+    ${others.length?`<label>Waits on</label><div class="deps">${others.map(x=>`<label class="check"><input type="checkbox" name="dep" value="${x.id}" ${t.blockedBy.includes(x.id)?'checked':''}> ${esc(x.title)}</label>`).join('')}</div>`:''}
+    ${(t.status==='review'||t.status==='done')||auditsOf(id).length?`<div><div class="row"><b style="flex:1">Audits</b>${t.status==='review'||t.status==='done'?`<button class="btn sm" onclick="auditDialog('${t.projectId}','${id}')">Audit</button>`:''}</div>${auditsOf(id).map(auditRow).join('')}</div>`:''}
+    ${evs.length?`<div>${evs.map(e=>evRow(e,false)).join('')}</div>`:''}
+    <div class="meta">Created ${fmt(t.createdAt)} by ${esc(who(t.createdBy))} · updated ${fmt(t.updatedAt)}</div>
+    <div class="row"><button class="btn ghost" onclick="delTask('${id}')">Delete</button><span style="flex:1"></span><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn ${t.status==='review'?'':'sand'}" onclick="saveTask('${id}')">Save</button></div>`);
+}
+async function saveTask(id){
+  const t = taskById(id);
+  const body = {title:$('#et_title').value.trim()||t.title, detail:$('#et_detail').value, status:$('#et_status').value, priority:$('#et_pri').value};
+  if ($('#et_prog')) body.progress = Number($('#et_prog').value);
+  if ($('#et_ms')) body.milestoneId = $('#et_ms').value || null;
+  // Dependencies on tasks that were deleted are dropped here.
+  body.blockedBy = [...document.querySelectorAll('#layer input[name=dep]:checked')].map(x=>x.value);
+  if (await api('PATCH','/api/tasks/'+id,body)){ closeModal(); load(); }
+}
+async function delTask(id){
+  if (!await api('DELETE','/api/tasks/'+id)) return;
+  closeModal(); load(); toast('Task moved to Trash', ()=>restore('task',id));
+}
+async function exportData(){
+  const data = await api('GET','/api/export'); if (!data) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  a.download = `coloop-export-${new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Lagos'}).format(new Date())}.json`;
+  a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+}
+async function importData(input){
+  const file = input.files[0]; if (!file) return;
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { input.value=''; return toast('That file is not valid JSON'); }
+  input.value=''; input.blur();
+  if (!await ask(`Replace the whole board with "${file.name}"? A copy of the current board is saved to data/backups first.`,{ok:'Import'})) return;
+  if (await api('POST','/api/import',{data})){ toast('Board imported'); load(); }
+}
+async function enableAlerts(){ await Notification.requestPermission(); redraw(); }
+
+/* dialogs */
+function ask(title,{input=false,ok='OK',placeholder=''}={}){
+  return new Promise(res=>{
+    if (window._askDone) window._askDone(null);
+    modal(`<h3>${esc(title)}</h3>${input?`<textarea class="in" id="ask_in" placeholder="${esc(placeholder)}"></textarea>`:''}<div class="row" style="justify-content:flex-end"><button class="btn ghost" onclick="_askDone(null)">Cancel</button><button class="btn sand" onclick="_askDone(${input?"$('#ask_in').value":'true'})">${ok}</button></div>`);
+    window._askDone = v => { window._askDone = null; $('#layer').innerHTML=''; res(v); if (pendingRender) render(); };
+    if (input) setTimeout(()=>$('#ask_in')?.focus(),0);
+  });
+}
+function modal(html){ $('#layer').innerHTML = `<div class="modal" onclick="if(event.target===this)closeModal()"><div class="box">${html}</div></div>`; }
+function closeModal(){ if (window._askDone) return window._askDone(null); $('#layer').innerHTML=''; if (pendingRender) render(); }
+
+/* live */
+function clock(){ $('#clock').textContent = 'LIVE · '+fmt(new Date().toISOString())+' LAGOS'; }
+clock(); setInterval(()=>{ clock(); if (stream) { const n=needsYou(); document.title=(n.count?`(${n.count}) `:'')+'CoLoop'; render(); } }, 60000);
+window.addEventListener('hashchange', ()=>{ document.activeElement?.blur(); render(); if (route().name==='settings') loadInfo(); });
+function connect(){
+  stream?.close();
+  stream = new EventSource(withToken('/api/stream'));
+  stream.onmessage = () => load();
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && $('#layer').innerHTML) closeModal();
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.tagName === 'TEXTAREA') {
+    const btn = e.target.closest('.modal .box, .item, .card')?.querySelector('.btn.sand'); if (btn) { e.preventDefault(); btn.click(); }
+  }
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+connect(); load();
+</script>
+</body>
+</html>

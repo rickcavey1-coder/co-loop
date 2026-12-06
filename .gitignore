@@ -1,0 +1,12 @@
+node_modules/
+data/
+notes/
+.claude/
+*.log
+.DS_Store
+# Unrelated files that live in this folder on the author's machine
+06-architecture-options.md
+12-e5-source-of-truth.html
+*.jpg
+CLAUDE.md
+PROGRESS.md
