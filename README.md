@@ -1,65 +1,77 @@
 # CoLoop
 
-A simple project board for you and your AI agents. Your agents (Claude Code, Codex, Cursor and others) create projects, break them into tasks and keep the status current. You watch from a dashboard and steer with notes, answers, approvals and audits.
+A lean project board for you and your AI agents. Agents start projects, break them into tasks and keep status current through an MCP bridge. You steer from a dashboard with notes, directives, answers, reviews and audits.
 
-Everything runs on your own computer. No account, no cloud, nothing to install except Node.
+- Zero dependencies. Node 22 built-ins only, plain JavaScript in a single `public/index.html`.
+- Local first. Data is one JSON file (`data/coloop.json`), backed up daily.
+- Works with any MCP client: Claude Code, Codex, Cursor, Windsurf, OpenCode and more (copyable snippets in the Settings page).
 
-## Get it running (5 minutes)
+## What you get
 
-**1. Install Node.js 22 or newer.** Download it from https://nodejs.org (choose the LTS button). To check it worked, open a terminal and run `node -v`. It should print v22 or higher.
+- A board per project with four columns: To do, Doing (with a progress bar), Done and Blocked. Finished work waits in Done for your Approve or Back.
+- A "Needs you" list: questions from agents, tasks waiting for review.
+- Notes and directives that agents must read and fold in before their next task.
+- Milestones, task dependencies, task claims so two agents do not collide.
+- Audits: ask a second agent to review finished work and get a printable report.
+- Live updates, filters, archive, 30 day trash, import and export, optional Telegram alerts.
 
-**2. Download CoLoop.** On this page click the green **Code** button, then **Download ZIP**, and unzip it somewhere you will keep it, for example your Documents folder. If you use git, `git clone https://github.com/rickcavey1-coder/co-loop.git` does the same.
+## Run it
 
-**3. Start it.** Open a terminal inside the unzipped `co-loop` folder (on Windows: open the folder, click the address bar, type `cmd` and press Enter). Then run:
+**Easiest: let your AI agent do it.** Give your agent (Claude Code, Codex, Cursor and others) this repo link and ask it to install and run CoLoop:
+
+```
+https://github.com/rickcavey1-coder/co-loop
+```
+
+**Or do it yourself:**
+
+1. Install Node.js 22 or newer from https://nodejs.org (the LTS button).
+2. Click the green **Code** button on this page, choose **Download ZIP**, and unzip it. With git: `git clone https://github.com/rickcavey1-coder/co-loop.git`
+3. Open a terminal in the `co-loop` folder and run:
 
 ```
 node server.js
 ```
 
-**4. Open the board.** Go to http://localhost:4477 in your browser. Keep the terminal window open while you use it. Press `Ctrl+C` in the terminal to stop it.
+4. Open http://localhost:4477 in your browser. Keep the terminal open while you use it, and press `Ctrl+C` to stop.
 
-Your data is saved in the `data` folder, with a daily backup.
+Run the tests with `npm test`.
 
-## Connect your AI agent
-
-The board is empty until an agent uses it. Connecting is a one-time step per agent.
-
-**Easiest:** open **Settings** in the dashboard. It lists 10 agents with a copy-and-paste command for each, and shows which ones are already connected.
-
-**Claude Code** (replace the path with where you unzipped CoLoop):
+## Connect an agent
 
 ```
-claude mcp add coloop -s user -- node "C:/path/to/co-loop/mcp.js"
+claude mcp add coloop -s user -- node "/path/to/co-loop/mcp.js"
 ```
 
-Restart the agent after connecting. Then tell it to use CoLoop, for example: "Create a CoLoop project for this folder and break the work into tasks." To make an agent do this in every session, add a line like this to that project's instructions file (CLAUDE.md or AGENTS.md): *This project is tracked on CoLoop (MCP server coloop). Call list_projects at the start, claim_task before working, and ask_owner for decisions only I can make.*
+The bridge starts the board for you if it is not running. Other agents: open Settings in the dashboard for ready made snippets.
 
-## Using the board
+Tell each project's agent to use CoLoop by adding something like this to its instructions (CLAUDE.md, AGENTS.md): "This project is tracked on CoLoop (MCP server coloop). Call list_projects at session start, claim_task before working, update tasks as you go, and ask_owner for decisions only the owner can make."
 
-- **Four columns:** To do, Doing (with a progress bar), Done and Blocked. When an agent finishes a task it waits in Done for your **Approve** or **Back**.
-- **Needs you:** questions from agents and work waiting for your review.
-- **Notes:** write a note or directive and the agent must read it before its next task.
-- **Audit:** ask a second agent to check finished work. **Run now** starts Codex, Claude or Gemini for you, or you can copy the prompt into another agent. You get a printable report.
-- Also: milestones, task dependencies, filters, archive, a 30 day trash, import and export.
+## Configuration
 
-## Optional extras
+| Variable | Used by | Meaning |
+| --- | --- | --- |
+| `COLOOP_PORT` | server | Port, default 4477 |
+| `COLOOP_DATA` | server | Data file path |
+| `COLOOP_TOKEN` | server, mcp | Require this token on `/api` |
+| `COLOOP_HOST` | server | Non-local bind address, only allowed with a token |
+| `COLOOP_TG_TOKEN`, `COLOOP_TG_CHAT` | server | Telegram alerts |
+| `COLOOP_URL` | mcp | Board URL, default http://localhost:4477 |
+| `COLOOP_AGENT` | mcp | Agent name shown in activity. Give each agent its own |
 
-- **Start automatically at sign-in (Windows):** turn on the switch in Settings.
-- **Phone alerts:** set `COLOOP_TG_TOKEN` and `COLOOP_TG_CHAT` for Telegram messages.
-- **Different port:** set `COLOOP_PORT` before starting, for example `set COLOOP_PORT=5000` on Windows.
-- **Password protection:** set `COLOOP_TOKEN`. Only needed if you let other devices reach the board, which is off by default.
+By default the server binds to 127.0.0.1 with no auth, on purpose. Set a token before exposing it.
 
-## If something goes wrong
+Start at sign-in on Windows: Settings has a switch, or run `powershell -ExecutionPolicy Bypass -File scripts\install-startup.ps1`.
 
-- *"node is not recognized"*: Node is not installed, or reopen the terminal after installing.
-- *Page will not load*: the terminal running `node server.js` was closed. Start it again.
-- *"Address already in use"*: CoLoop is already running, or another app uses port 4477. Use `COLOOP_PORT` to pick another.
-- *Agent does not see CoLoop*: restart the agent after connecting it.
+## Known limits
 
-For developers: zero dependencies, plain Node and one `public/index.html`. Run the tests with `npm test`.
+- Times are shown in the Africa/Lagos time zone, 12-hour clock. A setting for this is on the wish list.
+- The start-at-sign-in helper is Windows only.
 
-Times are shown in the Africa/Lagos time zone for now, on a 12-hour clock.
+## Credits
 
-## Credits and license
+Agent icons come from [@lobehub/icons-static-svg](https://github.com/lobehub/lobe-icons) (MIT). Product names and logos belong to their owners.
 
-Agent icons come from [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT). Product names and logos belong to their owners. CoLoop is MIT licensed, see [LICENSE](LICENSE).
+## License
+
+MIT, see [LICENSE](LICENSE).
