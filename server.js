@@ -301,7 +301,7 @@ async function connectAgent(id) {
 
 /* audit "Run now": start the auditor's own CLI in the project folder and let it submit through MCP */
 const RUNNERS = {
-  codex: { match: /codex/i, cli: 'codex', args: (p, dir) => ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', ...(dir ? ['-C', dir] : []), p] },
+  codex: { match: /codex/i, cli: 'codex', args: (p, dir) => ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-c', 'mcp_servers.coloop.default_tools_approval_mode="approve"', ...(dir ? ['-C', dir] : []), p] },
   claude: { match: /claude/i, cli: 'claude', args: (p) => ['-p', p, '--allowedTools', 'mcp__coloop'] },
   gemini: { match: /gemini/i, cli: 'gemini', args: (p) => ['-p', p, '--yolo'] },
 };
