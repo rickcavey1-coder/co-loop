@@ -446,17 +446,20 @@ function reportHtml(a) {
     ${a.checked.length ? `<ul>${a.checked.map((c) => `<li>${e(c)}</li>`).join('')}</ul>` : '<p class="muted">The auditor did not list what it checked.</p>'}
     ${a.sentBackAt ? `<p class="muted">Sent back to the agent for rework on ${e(lagosTime(a.sentBackAt))}.</p>` : ''}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Audit report: ${e(scope)}</title><style>
-body{font:15px/1.55 system-ui,Segoe UI,sans-serif;max-width:820px;margin:0 auto;padding:32px 20px 60px;color:#1c1b19;background:#fbfaf7}
-h1{font-size:24px;margin:4px 0 6px}h2{font-size:15px;margin:28px 0 10px;text-transform:uppercase;letter-spacing:.06em;color:#6b675e}h2 span{font-weight:400;color:#9a958a}
-.top{font:12px ui-monospace,Consolas,monospace;color:#6b675e;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.meta{color:#6b675e;font-size:13px}.muted{color:#8a857a}code,pre{font:12.5px ui-monospace,Consolas,monospace}pre{background:#f0ede6;padding:10px 12px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
+<title>Audit report: ${e(scope)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400..600&family=Geist+Pixel&display=swap" rel="stylesheet"><style>
+body{font:15px/1.55 "Geist",system-ui,Segoe UI,sans-serif;max-width:820px;margin:0 auto;padding:32px 20px 60px;color:#1c1b19;background:#fbfaf7}
+h1{font:400 28px/1.2 "Geist Pixel","Geist Mono",ui-monospace,monospace;margin:4px 0 6px}h2{font-size:15px;margin:28px 0 10px;text-transform:uppercase;letter-spacing:.06em;color:#6b675e}h2 span{font-weight:400;color:#9a958a}
+.top{font:12px "Geist Mono",ui-monospace,Consolas,monospace;color:#6b675e;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.meta{color:#6b675e;font-size:13px}.muted{color:#8a857a}code,pre{font:12.5px "Geist Mono",ui-monospace,Consolas,monospace}pre{background:#f0ede6;padding:10px 12px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
 code{background:#f0ede6;padding:2px 6px;border-radius:4px;overflow-wrap:anywhere}
 .verdict{display:inline-block;font-weight:700;font-size:18px;padding:8px 18px;border-radius:8px;margin:14px 0;border:2px solid}
 .verdict.pass{color:#2f7a2f;background:#eaf5ea}.verdict.notes{color:#8a6100;background:#fbf2dc}.verdict.fail{color:#b3261e;background:#fbe9e7}
 .sum{white-space:pre-wrap}.f{border:1px solid #e2ded3;border-left-width:4px;border-radius:6px;padding:10px 14px;margin:10px 0;background:#fff;break-inside:avoid}
 .f.critical,.f.high{border-left-color:#b3261e}.f.medium{border-left-color:#d98a00}.f.low{border-left-color:#4b86c5}.f.info{border-left-color:#aaa}
-.fh{display:flex;gap:10px;align-items:baseline}.sev{font:700 11px ui-monospace,Consolas,monospace;text-transform:uppercase;color:#6b675e}.f p{margin:8px 0 0;white-space:pre-wrap}
+.fh{display:flex;gap:10px;align-items:baseline}.sev{font:600 11px "Geist Mono",ui-monospace,Consolas,monospace;text-transform:uppercase;color:#6b675e}.f p{margin:8px 0 0;white-space:pre-wrap}
 .wait{border:1px dashed #b9b3a4;border-radius:8px;padding:14px 16px;margin:18px 0}ul{padding-left:20px}
 .bar{margin-top:30px;display:flex;gap:10px}.bar button{font:inherit;padding:7px 14px;border:1px solid #b9b3a4;border-radius:6px;background:#fff;cursor:pointer}
 @media print{.bar{display:none}body{background:#fff;padding:0}}
