@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const VERSION = require('./package.json').version;
+const floorplan = require('./floorplan');
 
 const PORT = process.env.COLOOP_PORT || 4477;
 const HOST = process.env.COLOOP_HOST || '127.0.0.1';
@@ -355,6 +356,59 @@ async function connectAgent(id) {
   return [200, { ok: true, file, message: `${had ? 'Updated' : 'Added'} CoLoop in ${file}. Restart ${c.name} to load the tools.` }];
 }
 
+/* Floorplan (optional): when a project folder has a floorplan/ folder, read its plan and map and bring them in, quietly */
+const FP_POLL = Number(process.env.COLOOP_FP_POLL) || 8000;
+function syncFloorplan(p) {
+  if (!p.folder || p.deletedAt || p.status !== 'active') return false;
+  const fp = floorplan.read(p.folder);
+  if (!fp || !fp.plan || (p.floorplan && p.floorplan.planAt === fp.planAt)) return false;
+  const imp = floorplan.toImport(fp.plan);
+  const seen = new Set((p.floorplan && p.floorplan.keys) || []);
+  p.floorplan = { planAt: fp.planAt, keys: [...seen] };
+  if (!imp || !imp.any) return true;
+  const actor = 'Floorplan';
+  let added = 0;
+  if (!p.plan && imp.overview) { setPlan(p, { overview: imp.overview, architecture: '', repoMap: imp.repoMap }, actor); added++; }
+  const fresh = (x) => !seen.has(x.key);
+  const tasks = imp.tasks.filter(fresh), gates = imp.gates.filter(fresh), qs = imp.questions.filter(fresh);
+  let ms = null;
+  if (tasks.length) {
+    ms = p.milestones.find((m) => m.title === 'From the map');
+    if (!ms) { ms = { id: id('m'), title: 'From the map', order: p.milestones.reduce((a, x) => Math.max(a, x.order), 0) + 1 }; p.milestones.push(ms); }
+  }
+  for (const t of tasks) { addTask(p.id, { title: t.title, detail: t.detail, files: t.files, milestoneId: ms.id }, actor); p.floorplan.keys.push(t.key); added++; }
+  for (const g of gates) { addTask(p.id, { title: g.title, detail: g.detail, ownerGate: true, priority: 'high' }, actor); p.floorplan.keys.push(g.key); added++; }
+  for (const q of qs) {
+    db.notes.push({ id: id('n'), projectId: p.id, kind: 'question', from: 'agent', actor, body: q.body, status: 'open', response: '', createdAt: now(), resolvedAt: null, seenAt: null });
+    p.floorplan.keys.push(q.key); added++;
+  }
+  if (added) { log(p.id, actor, `brought in the project map: ${tasks.length} task${tasks.length === 1 ? '' : 's'}, ${qs.length} question${qs.length === 1 ? '' : 's'} for you${gates.length ? ', and something to double-check' : ''}`); touch(p.id); }
+  return true;
+}
+function syncAllFloorplans() {
+  let changed = false;
+  for (const p of db.projects) { try { if (syncFloorplan(p)) changed = true; } catch (e) { console.error('map import failed:', e.message); } }
+  if (changed) save();
+}
+const fpInstalled = () => {
+  try { return /floorplan/i.test(fs.readFileSync(path.join(HOME, '.claude', 'plugins', 'installed_plugins.json'), 'utf8')); } catch { return false; }
+};
+const FP_INSTALL = {
+  claude: { name: 'Claude Code', cli: 'claude', steps: [['plugin', 'marketplace', 'add', 'haydenschmitty/floorplan'], ['plugin', 'install', 'floorplan@floorplan']] },
+  codex: { name: 'Codex', cli: 'codex', steps: [['plugin', 'marketplace', 'add', 'haydenschmitty/floorplan'], ['plugin', 'add', 'floorplan@floorplan']] },
+};
+async function installFloorplan(agent) {
+  const f = FP_INSTALL[agent];
+  if (!f) return [400, { error: 'pick claude or codex' }];
+  for (const args of f.steps) {
+    const r = await runCli(f.cli, args);
+    const msg = `${r.err ? r.err.message : ''} ${r.out} ${r.errOut}`;
+    if (r.err && /ENOENT|not recognized|not found/i.test(msg) && !/marketplace|plugin/i.test(r.errOut + r.out)) return [400, { error: `${f.name} is not installed on this computer, so the project map could not be added.` }];
+    if (r.err && !/already/i.test(msg)) return [500, { error: `${f.name} could not add the project map: ${(r.errOut || r.out || r.err.message).trim().slice(0, 300)}` }];
+  }
+  return [200, { ok: true, message: `Added the project map to ${f.name}. Start a new chat there and it will draw the map for your next project.` }];
+}
+
 /* audit "Run now": start the auditor's own CLI in the project folder and let it submit through MCP */
 const RUNNERS = {
   codex: { match: /codex/i, cli: 'codex', args: (p, dir) => ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-c', 'mcp_servers.coloop.default_tools_approval_mode="approve"', ...(dir ? ['-C', dir] : []), p] },
@@ -394,6 +448,7 @@ function infoView() {
     backups: { count: files.length, lastAt: last ? fs.statSync(path.join(BACKUP_DIR, last)).mtime.toISOString() : null },
     tokenRequired: !!TOKEN, telegram: !!(TG_TOKEN && TG_CHAT), autostart: autostart(),
     connectable: Object.keys(CONNECTORS), runnable: Object.keys(RUNNERS),
+    floorplan: { installable: Object.keys(FP_INSTALL), claude: fpInstalled() },
   };
 }
 
@@ -502,6 +557,15 @@ const routes = [
   ['POST', /^\/api\/connect\/(\w+)$/, (m, b, { actor }) => {
     if (actor !== 'me') return ownerOnly;
     return connectAgent(m[1]);
+  }],
+  ['POST', /^\/api\/floorplan\/install$/, (m, b, { actor }) => {
+    if (actor !== 'me') return ownerOnly;
+    return installFloorplan(String(b.agent || ''));
+  }],
+  ['GET', /^\/api\/projects\/(\w+)\/map$/, (m) => {
+    const p = liveProject(m[1]);
+    if (!p) return notFound('project');
+    return [200, floorplan.mapView(floorplan.read(p.folder))];
   }],
   ['POST', /^\/api\/audits\/(\w+)\/run$/, (m, b, { actor }) => {
     if (actor !== 'me') return ownerOnly;
@@ -903,6 +967,17 @@ async function handle(req, res) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(reportHtml(a));
   }
+  const mp = url.pathname.match(/^\/projects\/(\w+)\/map\.html$/);
+  if (mp) {
+    if (!authorized(req, url)) { res.writeHead(401, { 'Content-Type': 'text/plain' }); return res.end('access token required (add ?token=...)'); }
+    const p = liveProject(mp[1]);
+    const fp = p && floorplan.read(p.folder);
+    const page = fp && fp.hasPage ? path.join(fp.dir, 'index.html') : '';
+    if (!page || fs.statSync(page).size > 20 * 1024 * 1024) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('no map yet'); }
+    // Sandboxed with no network: the map is another tool's page, so it can draw but not call out or reach the board.
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "sandbox allow-scripts; connect-src 'none'; form-action 'none'" });
+    return fs.createReadStream(page).pipe(res);
+  }
   const file = path.join(PUBLIC, url.pathname === '/' ? 'index.html' : path.normalize(url.pathname));
   if (!file.startsWith(PUBLIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); return res.end('not found'); }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
@@ -914,5 +989,7 @@ http.createServer((req, res) => {
 }).listen(PORT, HOST, () => {
   daily();
   setInterval(daily, DAY);
+  syncAllFloorplans();
+  setInterval(syncAllFloorplans, FP_POLL).unref();
   console.log(`CoLoop running at http://localhost:${PORT}`);
 });

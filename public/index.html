@@ -201,6 +201,8 @@ code.cmd.block{white-space:pre-wrap}
 .kv{display:grid;grid-template-columns:130px 1fr;gap:12px;align-items:baseline}
 .kv>span:last-child{overflow-wrap:anywhere}
 /* plan, tabs, roadmap */
+.mapgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}.mapbox{border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;background:var(--bg,transparent)}.mapbox h4{margin:0 0 6px;font-size:13.5px;font-weight:500;overflow-wrap:anywhere}.mapbox ul{margin:0;padding-left:16px;color:var(--muted);font-size:12.5px}.mapbox li{margin:2px 0;overflow-wrap:anywhere}
+
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:0 0 18px;overflow-x:auto;overflow-y:hidden}
 .tabs button{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);padding:9px 14px;cursor:pointer;font-size:13.5px;white-space:nowrap;display:flex;align-items:center;gap:7px;margin-bottom:-1px}
 .tabs button:hover{color:var(--text)}
@@ -670,6 +672,10 @@ function boardCard(){
     <div class="item"><div>Paste this into a project's CLAUDE.md or AGENTS.md so its agents keep the board current.</div><code class="cmd block" onclick="copy(SNIPPET)" title="Click to copy">${esc(SNIPPET)}</code><div class="row"><button class="btn sm" onclick="copy(SNIPPET)">Copy</button></div></div>
   </section>`;
 }
+function floorplanCard(){
+  const fp = info.floorplan||{};
+  return `<section class="card"><header><h3>Project map (optional)</h3></header><div class="item"><div>Floorplan draws a live map of each project and asks you questions before your agent builds. Adding it installs one plugin. Nothing changes in your project files.</div><div class="row" style="margin-top:10px">${(fp.installable||[]).map(a=>`<button class="btn sm sand" id="fp_${a}" onclick="installFloorplan('${a}')">Add to ${a==='claude'?'Claude Code':'Codex'}</button>`).join('')}<span class="meta">${fp.claude?'Already added to Claude Code.':''}</span></div></div></section>`;
+}
 function renderSettings(){
   $('#crumb').textContent = '00 / Settings';
   const perm = window.Notification ? Notification.permission : 'unsupported';
@@ -680,6 +686,7 @@ function renderSettings(){
       ${approvalCard()}
       ${agentsCard()}
       ${startupCard()}
+      ${floorplanCard()}
       <section class="card"><header><h3>Backups</h3></header>
         <div class="item"><div>A copy of the board is saved to data/backups on start and every 24 hours. The last 7 days are kept.</div></div>
         <div class="item"><div class="row"><button class="btn sand sm" onclick="exportData()">Download export</button><span class="meta">Everything on the board as one JSON file.</span></div></div>
@@ -818,7 +825,7 @@ function renderProject(id){
     ${p.status==='archived'?'<div class="banner">Archived. Hidden from the overview, and agents cannot change it.</div>':''}
     <div class="prog"><div class="bar"><i style="width:${g.pct}%"></i></div><span class="meta">${g.d} of ${g.n} done · ${g.pct}%</span></div>
     ${projTab==='plan'?'':planBanner(p)}${tabsHtml(p)}
-    ${projTab==='plan'?planTab(p):projTab==='roadmap'?roadmapTab(p):`${filterBar('board', COLS)}
+    ${projTab==='plan'?planTab(p):projTab==='roadmap'?roadmapTab(p):projTab==='map'?mapTab(p):`${filterBar('board', COLS)}
     <div class="row" style="margin-bottom:12px"><button class="btn sm" onclick="addMilestone('${id}')">+ Milestone</button><button class="btn sand sm" onclick="newTask('${id}')">+ Task</button>${hasMs?`<button class="btn sm" onclick="groupByMs=!groupByMs;redraw()">${groupByMs?'Show one board':'Group by milestone'}</button>`:''}</div>
     <div id="boardBox">${boardHtml(id)}</div>
     ${p.status==='done'||(S.audits||[]).some(a=>a.projectId===id&&!a.taskId&&a.status!=='cancelled')?(()=>{ const mine=(S.audits||[]).filter(a=>a.projectId===id&&!a.taskId&&a.status!=='cancelled').reverse();
@@ -894,7 +901,7 @@ function planBanner(p){
 function tabsHtml(p){
   const attn = planPending(p) || (p.plan && p.plan.version > p.plan.seenVersion);
   const t = (k,l,dot) => `<button class="${projTab===k?'on':''}" onclick="projTab='${k}';redraw()">${l}${dot?'<span class="dot2" title="Needs a look"></span>':''}</button>`;
-  return `<div class="tabs">${t('board','Board')}${t('plan','Overview and architecture',attn)}${t('roadmap','Roadmap')}</div>`;
+  return `<div class="tabs">${t('board','Board')}${t('plan','Overview and architecture',attn)}${t('roadmap','Roadmap')}${(p.floorplan||(p.plan&&p.plan.repoMap))?`<button class="${projTab==='map'?'on':''}" onclick="openMap('${p.id}')">Map</button>`:''}</div>`;
 }
 function planTab(p){
   const pl = p.plan, id = p.id;
@@ -941,6 +948,57 @@ function planHistory(id){
 }
 
 /* roadmap: built from the real milestones and tasks, so it ticks itself as work moves */
+
+/* project map: Floorplan's own page when it is there, otherwise a simple picture drawn from the plan */
+const mapCache = {};
+function openMap(id){ delete mapCache[id]; projTab='map'; redraw(); }
+async function loadMap(id){
+  const r = await api('GET',`/api/projects/${id}/map`);
+  mapCache[id] = r || {present:false, nodes:[], recent:[]};
+  if (projTab==='map' && boardFor===id) redraw();
+}
+function repoBoxes(text){
+  const boxes = []; let cur = null;
+  for (const line of String(text||'').split('\n')){
+    if (!line.trim()){ cur = null; continue; }
+    if (!/^\s/.test(line)){ cur = {name:line.trim(), items:[]}; boxes.push(cur); }
+    else { if (!cur){ cur = {name:'Files', items:[]}; boxes.push(cur); } cur.items.push(line.trim().replace(/^[-*]\s*/,'')); }
+  }
+  return boxes;
+}
+const mapBox = (name, items) => `<div class="mapbox"><h4>${esc(name)}</h4>${items.length?`<ul>${items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>`:''}</div>`;
+function floorplanOffer(){
+  const fp = (info&&info.floorplan)||{};
+  return `<section class="card"><header><h3>Want a live picture of your project?</h3></header>
+    <div class="item"><div>Floorplan is a free add-on for Claude Code and Codex. It draws a map of your project, asks you questions before it builds, and explains changes in plain English. CoLoop picks it up on its own once it has drawn the map. Adding it installs one plugin and changes nothing in your project files.</div>
+    <div class="row" style="margin-top:10px">${(fp.installable||[]).map(a=>`<button class="btn sm sand" id="fp_${a}" onclick="installFloorplan('${a}')">Add to ${a==='claude'?'Claude Code':'Codex'}</button>`).join('')}<span class="meta">${fp.claude?'Already added to Claude Code. Ask your agent for a floorplan.':'Other agents still get the simple picture above.'}</span></div></div></section>`;
+}
+async function installFloorplan(a){
+  const b = $('#fp_'+a); if (b){ b.disabled = true; b.textContent = 'Adding...'; }
+  const r = await api('POST','/api/floorplan/install',{agent:a});
+  if (r) toast(r.message);
+  await loadInfo(); if (projTab==='map') redraw(); else if (route().name==='settings') render();
+}
+function mapTab(p){
+  const m = mapCache[p.id];
+  if (!m){ loadMap(p.id); return '<section class="card"><div class="empty">Loading the map.</div></section>'; }
+  if (!info) loadInfo();
+  const when = m.updatedAt && m.present ? `<span class="meta">Map last drawn ${fmt(m.updatedAt)}</span>` : '';
+  if (m.present && m.hasPage) return `<section class="card"><header><h3>Project map</h3>${when}</header><iframe title="Project map" sandbox="allow-scripts" src="/projects/${p.id}/map.html" style="width:100%;height:70vh;border:0;background:#fff;border-radius:0 0 var(--r) var(--r)"></iframe></section>${recentCard(m)}`;
+  const parents = new Set(m.nodes.map(n=>n.parent).filter(Boolean));
+  let body;
+  if (m.nodes.length){
+    const top = m.nodes.filter(n=>!n.parent || !m.nodes.some(x=>x.id===n.parent));
+    body = `<div class="mapgrid">${top.map(n=>mapBox(n.label+(n.summary?' : '+n.summary:''), m.nodes.filter(c=>c.parent===n.id).map(c=>c.label+(c.summary?' : '+c.summary:'')))).join('')}</div>`;
+  } else if (p.plan && p.plan.repoMap){
+    body = `<div class="mapgrid">${repoBoxes(p.plan.repoMap).map(b=>mapBox(b.name,b.items)).join('')}</div>`;
+  } else body = '<div class="empty">No map yet. It appears once the agent writes the plan.</div>';
+  return `<section class="card"><header><h3>Project map</h3>${when}</header><div class="item">${m.summary?`<p style="margin:0 0 12px">${esc(m.summary)}</p>`:''}${body}</div></section>${recentCard(m)}${m.present?'':floorplanOffer()}`;
+}
+function recentCard(m){
+  if (!m.recent||!m.recent.length) return '';
+  return `<section class="card" style="margin-top:14px"><header><h3>What changed in plain English</h3></header>${m.recent.map(r=>`<div class="item"><div><b>${esc(r.title)}</b>${r.summary?`<div class="meta" style="margin-top:4px">${esc(r.summary)}</div>`:''}</div></div>`).join('')}</section>`;
+}
 function roadmapTab(p){
   const ts = tasksOf(p.id), ms = [...(p.milestones||[])].sort((a,b)=>a.order-b.order);
   const groups = ms.map(m=>({title:m.title, tasks:ts.filter(t=>t.milestoneId===m.id)}));

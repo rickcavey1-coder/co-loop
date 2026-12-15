@@ -54,7 +54,7 @@ const json = (r) => { assert.ok(!r.isError, r.content[0].text); return JSON.pars
   const startup = tmp(); // stands in for the Windows Startup folder, the real one is never touched
   const HOME = tmp(), fakebin = tmp(); // a fake home for one-click connect, and a fake codex on PATH for audit Run now
   if (process.platform === 'win32') fs.writeFileSync(path.join(fakebin, 'codex.cmd'), '@echo %* > "%~dp0args.txt"\r\n');
-  server(PORT, DATA, { COLOOP_HOME_DIR: HOME, PATH: fakebin + path.delimiter + (clean.PATH || clean.Path || ''), COLOOP_STARTUP_DIR: startup, COLOOP_TG_TOKEN: 'test', COLOOP_TG_CHAT: '1', COLOOP_TG_API: `http://127.0.0.1:${tg.address().port}` });
+  server(PORT, DATA, { COLOOP_HOME_DIR: HOME, PATH: fakebin + path.delimiter + (clean.PATH || clean.Path || ''), COLOOP_STARTUP_DIR: startup, COLOOP_FP_POLL: '300', COLOOP_TG_TOKEN: 'test', COLOOP_TG_CHAT: '1', COLOOP_TG_API: `http://127.0.0.1:${tg.address().port}` });
   await up(BASE);
 
   let [s, b] = await api('GET', '/api/state');
@@ -318,6 +318,28 @@ const json = (r) => { assert.ok(!r.isError, r.content[0].text); return JSON.pars
   assert.equal((await fetch(B2 + '/')).status, 200, 'the page itself loads');
   json(await tool('list_projects', {}, { COLOOP_URL: B2, COLOOP_TOKEN: 'secret-test' }));
   assert.ok((await tool('list_projects', {}, { COLOOP_URL: B2 })).isError);
+
+  // Floorplan (optional): its floorplan/ files are imported on their own, and a bad file is ignored.
+  const fpDir = tmp(); fs.mkdirSync(path.join(fpDir, 'floorplan'));
+  fs.writeFileSync(path.join(fpDir, 'floorplan', 'plan.json'), JSON.stringify({ schema: 'floorplan/plan@1', stack: ['Next.js'], assumptions: ['One user at first'],
+    questions: [{ question: 'Should guests be able to book?', about: 'bookings' }],
+    files: [{ path: 'app/page.tsx', description: 'Home page' }, { path: 'api/book.ts', description: 'Books a slot' }],
+    endpoints: [{ method: 'POST', path: '/api/book', name: 'Book a slot', access: 'public', publicBecause: 'guests book' }, { method: 'GET', path: '/api/slots', access: 'public' }] }));
+  fs.writeFileSync(path.join(fpDir, 'floorplan', 'architecture.json'), '{ not json');
+  [s, b] = await api('POST', '/api/projects', { name: 'Mapped', folder: fpDir });
+  const fpid = b.project.id; await wait(900);
+  [s, b] = await api('GET', `/api/projects/${fpid}`);
+  assert.equal(b.tasks.filter((x) => !x.ownerGate).length, 2, 'one task per part of the plan');
+  assert.ok(b.tasks.some((x) => x.ownerGate && /^Gate:/.test(x.title) && /\/api\/book/.test(x.detail) && !/slots/.test(x.detail)), 'open data-changing action becomes an owner gate');
+  assert.equal(b.notes.filter((n) => n.kind === 'question').length, 1, 'plan question reaches the owner');
+  assert.ok(b.project.plan && /Next\.js/.test(b.project.plan.overview), 'plan overview imported');
+  await wait(800); [s, b] = await api('GET', `/api/projects/${fpid}`);
+  assert.equal(b.tasks.length, 3, 'importing twice adds nothing');
+  [s, b] = await api('GET', `/api/projects/${fpid}/map`); assert.equal(s, 200); assert.equal(b.present, true); assert.equal(b.nodes.length, 0, 'broken architecture file is ignored');
+  [s, b] = await api('GET', `/api/projects/${pid}/map`); assert.equal(b.present, false, 'no floorplan folder, no map');
+  assert.equal((await fetch(BASE + `/projects/${fpid}/map.html`)).status, 404, 'no map page yet');
+  fs.writeFileSync(path.join(fpDir, 'floorplan', 'index.html'), '<p>map</p>');
+  const pg = await fetch(BASE + `/projects/${fpid}/map.html`); assert.equal(pg.status, 200); assert.match(pg.headers.get('content-security-policy'), /sandbox/);
 
   // Another host without a token is refused.
   const open = server(4481, tmp(), { COLOOP_HOST: '0.0.0.0' });
