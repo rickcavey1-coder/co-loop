@@ -33,6 +33,7 @@ const AUDIT_STATUSES = ['requested', 'submitted', 'cancelled'];
 const VERDICTS = ['pass', 'notes', 'fail'];
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
 const GATE_MODES = ['yolo', 'hands-on'];
+const GATE_TITLE = /^\s*gate:/i;
 const PLAN_STATUSES = ['draft', 'approved'];
 const PLAN_FIELDS = ['overview', 'architecture', 'repoMap'];
 const PLAN_MAX = 20000, PLAN_HISTORY = 4;
@@ -74,6 +75,8 @@ function migrate(raw) {
   }
   for (const n of d.notes) n.seenAt = n.seenAt || null;
   d.audits = Array.isArray(d.audits) ? d.audits : [];
+  // Owner gates: tasks only the owner may change. Older tasks titled "Gate: ..." are flagged once.
+  for (const t of d.tasks) if (t.ownerGate === undefined) t.ownerGate = GATE_TITLE.test(t.title || '');
   // Approval gates: YOLO lets agents carry on, Hands-On waits for the owner. onboarded is the first-run welcome.
   const s = d.settings && typeof d.settings === 'object' ? d.settings : {}, a = s.approval || {};
   d.settings = { onboarded: s.onboarded === true, approval: {
@@ -222,6 +225,7 @@ function addTask(projectId, t, actor) {
     agent: t.agent || '', createdBy: actor || 'me', createdAt: now(), updatedAt: now(), statusAt: now(),
     summary: t.summary || '', progress: clampPct(t.progress), links: toLinks(t.links), milestoneId: t.milestoneId || null,
     blockedBy: Array.isArray(t.blockedBy) ? t.blockedBy : [], claimedAt: null, deletedAt: null, files: toFiles(t.files),
+    ownerGate: t.ownerGate === true || GATE_TITLE.test(String(t.title || '')),
   };
   db.tasks.push(task);
   notifyStatus(task, actor || 'me');
@@ -476,6 +480,7 @@ ${body}
 
 const notFound = (what) => [404, { error: `${what} not found` }];
 const ownerOnly = [403, { error: 'only the owner can do that' }];
+const gateRefusal = (t) => [403, { error: `"${t.title}" is an owner gate. Only the owner can claim, change, close or delete it. Move your work to review, post an update saying the gate is ready, and leave the gate to the owner.` }];
 
 const routes = [
   ['GET', /^\/api\/state$/, () => [200, stateView()]],
@@ -642,6 +647,7 @@ const routes = [
     const p = liveProject(t.projectId);
     presence(p, actor);
     const no = locked(p, actor); if (no) return no;
+    if (actor !== 'me' && t.ownerGate) return gateRefusal(t);
     const bad = checkRefs(p.id, b, t.id);
     if (bad) return [400, { error: bad }];
     let gateNote = '';
@@ -673,6 +679,7 @@ const routes = [
     }
     if (b.links !== undefined) t.links = toLinks(b.links);
     if (b.files !== undefined) t.files = toFiles(b.files);
+    if (actor === 'me' && b.ownerGate !== undefined) t.ownerGate = b.ownerGate === true;
     if (b.progress !== undefined) t.progress = clampPct(b.progress);
     if (b.milestoneId !== undefined) t.milestoneId = b.milestoneId || null;
     if (b.blockedBy !== undefined) t.blockedBy = [...new Set(b.blockedBy)];
@@ -688,6 +695,7 @@ const routes = [
     const p = liveProject(t.projectId);
     presence(p, actor);
     const no = locked(p, actor); if (no) return no;
+    if (actor !== 'me' && t.ownerGate) return gateRefusal(t);
     if (actor !== 'me' && planBlocksWork(p)) return [409, { error: approvalHint(p).message }];
     if (t.claimedAt && t.agent && t.agent !== actor && t.status !== 'done' && Date.now() - new Date(t.claimedAt) < CLAIM_MS)
       return [409, { error: `"${t.title}" was claimed by ${t.agent} less than 2 hours ago. Pick another task.` }];
@@ -700,6 +708,7 @@ const routes = [
     const t = liveTask(m[1]);
     if (!t) return notFound('task');
     const no = locked(liveProject(t.projectId), actor); if (no) return no;
+    if (actor !== 'me' && t.ownerGate) return gateRefusal(t);
     t.deletedAt = now();
     log(t.projectId, actor, `moved "${t.title}" to Trash`, t.id);
     return [200, { ok: true }];

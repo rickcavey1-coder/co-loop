@@ -42,9 +42,11 @@ const refProps = {
   files: { type: 'array', items: { type: 'string' }, description: 'Repo files this task touches or will touch (relative paths). The auditor starts from these.' },
 };
 const taskSchema = { type: 'object', properties: {
-  title: { type: 'string' }, detail: { type: 'string' }, priority, agent: { type: 'string' }, ...refProps }, required: ['title'] };
+  title: { type: 'string' }, detail: { type: 'string' }, priority, agent: { type: 'string' },
+  owner_gate: { type: 'boolean', description: 'Mark this as an owner gate: a decision or sign-off only the owner can claim, change, close or delete. Titles starting "Gate:" are flagged automatically.' }, ...refProps }, required: ['title'] };
 
-function toApi({ milestone_id, blocked_by, ...rest }) {
+function toApi({ milestone_id, blocked_by, owner_gate, ...rest }) {
+  if (owner_gate !== undefined) rest.ownerGate = owner_gate;
   if (milestone_id !== undefined) rest.milestoneId = milestone_id;
   if (blocked_by !== undefined) rest.blockedBy = blocked_by;
   return rest;
@@ -194,7 +196,8 @@ const INSTRUCTIONS = `CoLoop is the owner's project board. Keep it current as yo
 7. Use add_milestone and milestone_id to group larger work, and blocked_by when one task waits on another.
 8. Audits: if the owner asks you to audit something ("Audit CoLoop request a_xxx"), call get_audit_request, inspect the folder it names yourself (read the code, run the tests), then call submit_audit with a verdict, findings with file and line, and what you checked. Do not change the project's files while auditing. The audit request includes the project plan: use it and each task's files as a map of where to look, then verify against the real code. A plan that does not match the code is a finding.
 9. Plan: get_project shows the plan and an approval field. If the project has no plan, write one first with set_plan (short and plain: overview, architecture, repo map), then add milestones and tasks to match. If a plan exists, read it and update it with set_plan when the design changes. Do not rewrite it from scratch. If approval.canBuild is false the owner has not approved the plan yet: do not claim or start tasks, tell the user, and use set_plan or ask_owner with wait: true to wait. Set files on tasks (the repo files they touch) so audits can start there.
-10. If approval.taskDone is hands-on, finished tasks always go to review and the owner approves them, even if you send done. If it is yolo, you may move finished tasks straight to done.`;
+10. Owner gates (tasks titled "Gate:" or flagged owner_gate) belong to the owner: the board refuses agent claims, changes and deletes on them. Finish the work behind a gate, move your tasks to review, post an update saying the gate is ready, and leave the gate itself alone.
+11. If approval.taskDone is hands-on, finished tasks always go to review and the owner approves them, even if you send done. If it is yolo, you may move finished tasks straight to done.`;
 
 function reply(id, result) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n'); }
 function fail(id, code, message) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }) + '\n'); }
