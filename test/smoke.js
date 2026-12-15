@@ -279,6 +279,21 @@ const json = (r) => { assert.ok(!r.isError, r.content[0].text); return JSON.pars
   // The owner can write and edit a plan, and it counts as approved.
   [, b] = await api('POST', '/api/projects', { name: 'Mine', folder: 'C:/mine' });
   [s, b] = await api('PUT', `/api/projects/${b.project.id}/plan`, { overview: 'My own plan' }); assert.equal(b.plan.status, 'approved'); assert.equal(b.plan.approvedBy, 'me');
+  // Owner gates: agents cannot claim, change, close or delete them. The owner can, and can flag or unflag any task.
+  [, b] = await api('POST', '/api/projects', { name: 'Gates', folder: 'C:/gates', tasks: [{ title: 'Gate: Phase 1 passed (Wale)' }, { title: 'Plain work' }, { title: 'Flagged', ownerGate: true }] });
+  const [og, pw, fg] = b.tasks.map((x) => x.id);
+  assert.ok(b.tasks[0].ownerGate && !b.tasks[1].ownerGate && b.tasks[2].ownerGate, 'Gate: titles and the flag mark owner gates');
+  await api('POST', '/api/settings', { approval: { planStart: 'yolo' } });
+  [s, b] = await api('POST', `/api/tasks/${og}/claim`, { actor: 'Smoke' }); assert.equal(s, 403); assert.ok(b.error.includes('owner gate'));
+  for (const body of [{ status: 'done' }, { status: 'review' }, { title: 'Gate: renamed' }, { ownerGate: false }]) {
+    [s] = await api('PATCH', `/api/tasks/${og}`, { actor: 'Smoke', ...body }); assert.equal(s, 403, 'agent cannot change a gate: ' + JSON.stringify(body));
+  }
+  [s] = await api('DELETE', `/api/tasks/${fg}`, { actor: 'Smoke' }); assert.equal(s, 403, 'agent cannot delete a gate');
+  [s] = await api('PATCH', `/api/tasks/${pw}`, { actor: 'Smoke', status: 'doing' }); assert.equal(s, 200, 'plain tasks are untouched');
+  [s, b] = await api('PATCH', `/api/tasks/${og}`, { status: 'done' }); assert.equal(s, 200); assert.equal(b.status, 'done', 'the owner can close a gate');
+  [s, b] = await api('PATCH', `/api/tasks/${fg}`, { ownerGate: false }); assert.equal(b.ownerGate, false, 'the owner can unflag');
+  [s] = await api('PATCH', `/api/tasks/${fg}`, { actor: 'Smoke', status: 'doing' }); assert.equal(s, 200, 'an unflagged task is open to agents');
+  await api('POST', '/api/settings', { approval: { planStart: 'hands-on' } });
   // The auditor gets the plan, the repo map and per-task files.
   [, b] = await api('POST', '/api/audits', { projectId: pp, taskId: pt, auditor: 'Codex' });
   const pa = json(await tool('get_audit_request', { audit_id: b.id }));

@@ -33,6 +33,7 @@ const AUDIT_STATUSES = ['requested', 'submitted', 'cancelled'];
 const VERDICTS = ['pass', 'notes', 'fail'];
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
 const GATE_MODES = ['yolo', 'hands-on'];
+const GATE_TITLE = /^\s*gate:/i;
 const PLAN_STATUSES = ['draft', 'approved'];
 const PLAN_FIELDS = ['overview', 'architecture', 'repoMap'];
 const PLAN_MAX = 20000, PLAN_HISTORY = 4;
@@ -74,6 +75,8 @@ function migrate(raw) {
   }
   for (const n of d.notes) n.seenAt = n.seenAt || null;
   d.audits = Array.isArray(d.audits) ? d.audits : [];
+  // Owner gates: tasks only the owner may change. Older tasks titled "Gate: ..." are flagged once.
+  for (const t of d.tasks) if (t.ownerGate === undefined) t.ownerGate = GATE_TITLE.test(t.title || '');
   // Approval gates: YOLO lets agents carry on, Hands-On waits for the owner. onboarded is the first-run welcome.
   const s = d.settings && typeof d.settings === 'object' ? d.settings : {}, a = s.approval || {};
   d.settings = { onboarded: s.onboarded === true, approval: {
@@ -222,6 +225,7 @@ function addTask(projectId, t, actor) {
     agent: t.agent || '', createdBy: actor || 'me', createdAt: now(), updatedAt: now(), statusAt: now(),
     summary: t.summary || '', progress: clampPct(t.progress), links: toLinks(t.links), milestoneId: t.milestoneId || null,
     blockedBy: Array.isArray(t.blockedBy) ? t.blockedBy : [], claimedAt: null, deletedAt: null, files: toFiles(t.files),
+    ownerGate: t.ownerGate === true || GATE_TITLE.test(String(t.title || '')),
   };
   db.tasks.push(task);
   notifyStatus(task, actor || 'me');
@@ -446,17 +450,20 @@ function reportHtml(a) {
     ${a.checked.length ? `<ul>${a.checked.map((c) => `<li>${e(c)}</li>`).join('')}</ul>` : '<p class="muted">The auditor did not list what it checked.</p>'}
     ${a.sentBackAt ? `<p class="muted">Sent back to the agent for rework on ${e(lagosTime(a.sentBackAt))}.</p>` : ''}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Audit report: ${e(scope)}</title><style>
-body{font:15px/1.55 system-ui,Segoe UI,sans-serif;max-width:820px;margin:0 auto;padding:32px 20px 60px;color:#1c1b19;background:#fbfaf7}
-h1{font-size:24px;margin:4px 0 6px}h2{font-size:15px;margin:28px 0 10px;text-transform:uppercase;letter-spacing:.06em;color:#6b675e}h2 span{font-weight:400;color:#9a958a}
-.top{font:12px ui-monospace,Consolas,monospace;color:#6b675e;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.meta{color:#6b675e;font-size:13px}.muted{color:#8a857a}code,pre{font:12.5px ui-monospace,Consolas,monospace}pre{background:#f0ede6;padding:10px 12px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
+<title>Audit report: ${e(scope)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400..600&family=Geist+Pixel&display=swap" rel="stylesheet"><style>
+body{font:15px/1.55 "Geist",system-ui,Segoe UI,sans-serif;max-width:820px;margin:0 auto;padding:32px 20px 60px;color:#1c1b19;background:#fbfaf7}
+h1{font:400 28px/1.2 "Geist Pixel","Geist Mono",ui-monospace,monospace;margin:4px 0 6px}h2{font-size:15px;margin:28px 0 10px;text-transform:uppercase;letter-spacing:.06em;color:#6b675e}h2 span{font-weight:400;color:#9a958a}
+.top{font:12px "Geist Mono",ui-monospace,Consolas,monospace;color:#6b675e;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.meta{color:#6b675e;font-size:13px}.muted{color:#8a857a}code,pre{font:12.5px "Geist Mono",ui-monospace,Consolas,monospace}pre{background:#f0ede6;padding:10px 12px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
 code{background:#f0ede6;padding:2px 6px;border-radius:4px;overflow-wrap:anywhere}
 .verdict{display:inline-block;font-weight:700;font-size:18px;padding:8px 18px;border-radius:8px;margin:14px 0;border:2px solid}
 .verdict.pass{color:#2f7a2f;background:#eaf5ea}.verdict.notes{color:#8a6100;background:#fbf2dc}.verdict.fail{color:#b3261e;background:#fbe9e7}
 .sum{white-space:pre-wrap}.f{border:1px solid #e2ded3;border-left-width:4px;border-radius:6px;padding:10px 14px;margin:10px 0;background:#fff;break-inside:avoid}
 .f.critical,.f.high{border-left-color:#b3261e}.f.medium{border-left-color:#d98a00}.f.low{border-left-color:#4b86c5}.f.info{border-left-color:#aaa}
-.fh{display:flex;gap:10px;align-items:baseline}.sev{font:700 11px ui-monospace,Consolas,monospace;text-transform:uppercase;color:#6b675e}.f p{margin:8px 0 0;white-space:pre-wrap}
+.fh{display:flex;gap:10px;align-items:baseline}.sev{font:600 11px "Geist Mono",ui-monospace,Consolas,monospace;text-transform:uppercase;color:#6b675e}.f p{margin:8px 0 0;white-space:pre-wrap}
 .wait{border:1px dashed #b9b3a4;border-radius:8px;padding:14px 16px;margin:18px 0}ul{padding-left:20px}
 .bar{margin-top:30px;display:flex;gap:10px}.bar button{font:inherit;padding:7px 14px;border:1px solid #b9b3a4;border-radius:6px;background:#fff;cursor:pointer}
 @media print{.bar{display:none}body{background:#fff;padding:0}}
@@ -473,6 +480,7 @@ ${body}
 
 const notFound = (what) => [404, { error: `${what} not found` }];
 const ownerOnly = [403, { error: 'only the owner can do that' }];
+const gateRefusal = (t) => [403, { error: `"${t.title}" is an owner gate. Only the owner can claim, change, close or delete it. Move your work to review, post an update saying the gate is ready, and leave the gate to the owner.` }];
 
 const routes = [
   ['GET', /^\/api\/state$/, () => [200, stateView()]],
@@ -639,6 +647,7 @@ const routes = [
     const p = liveProject(t.projectId);
     presence(p, actor);
     const no = locked(p, actor); if (no) return no;
+    if (actor !== 'me' && t.ownerGate) return gateRefusal(t);
     const bad = checkRefs(p.id, b, t.id);
     if (bad) return [400, { error: bad }];
     let gateNote = '';
@@ -670,6 +679,7 @@ const routes = [
     }
     if (b.links !== undefined) t.links = toLinks(b.links);
     if (b.files !== undefined) t.files = toFiles(b.files);
+    if (actor === 'me' && b.ownerGate !== undefined) t.ownerGate = b.ownerGate === true;
     if (b.progress !== undefined) t.progress = clampPct(b.progress);
     if (b.milestoneId !== undefined) t.milestoneId = b.milestoneId || null;
     if (b.blockedBy !== undefined) t.blockedBy = [...new Set(b.blockedBy)];
@@ -685,6 +695,7 @@ const routes = [
     const p = liveProject(t.projectId);
     presence(p, actor);
     const no = locked(p, actor); if (no) return no;
+    if (actor !== 'me' && t.ownerGate) return gateRefusal(t);
     if (actor !== 'me' && planBlocksWork(p)) return [409, { error: approvalHint(p).message }];
     if (t.claimedAt && t.agent && t.agent !== actor && t.status !== 'done' && Date.now() - new Date(t.claimedAt) < CLAIM_MS)
       return [409, { error: `"${t.title}" was claimed by ${t.agent} less than 2 hours ago. Pick another task.` }];
@@ -697,6 +708,7 @@ const routes = [
     const t = liveTask(m[1]);
     if (!t) return notFound('task');
     const no = locked(liveProject(t.projectId), actor); if (no) return no;
+    if (actor !== 'me' && t.ownerGate) return gateRefusal(t);
     t.deletedAt = now();
     log(t.projectId, actor, `moved "${t.title}" to Trash`, t.id);
     return [200, { ok: true }];

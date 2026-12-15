@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CoLoop: a project board for you and your AI agents</title>
+  <meta name="description" content="CoLoop is a small, local project board that your AI coding agents keep up to date. See what they are doing, answer their questions and approve their work. Free and open source.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="CoLoop: your agents build, you stay in the loop">
+  <meta property="og:description" content="A small project board your AI coding agents keep up to date. Runs on your own computer. Free and open source.">
+  <meta name="theme-color" content="#141414">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400..600&family=Geist+Pixel&display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-head wrap">
+    <a class="brand" href="#main">
+      <span class="mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1b1b1b" stroke-width="2.4" stroke-linecap="round"><path d="M17 7a7 7 0 1 0 2 5"/><path d="M19 3v4h-4"/></svg>
+      </span>
+      <span class="wordmark">CoLoop</span>
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#faq">Questions</a>
+      <a href="https://github.com/rickcavey1-coder/co-loop">GitHub</a>
+    </nav>
+    <a class="btn primary head-download" href="https://github.com/rickcavey1-coder/co-loop/archive/refs/heads/main.zip">Download</a>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <h1 id="hero-title"><span>Your agents build.</span> <span class="accent">You stay in the loop.</span></h1>
+      <div class="hero-row">
+        <p class="lede">CoLoop is a small project board that your AI coding agents keep up to date. You see what they are doing, answer their questions and approve their work.</p>
+        <div class="hero-actions">
+          <div class="actions">
+            <a class="btn primary" href="https://github.com/rickcavey1-coder/co-loop/archive/refs/heads/main.zip">Download for free</a>
+            <a class="btn" href="https://github.com/rickcavey1-coder/co-loop">View on GitHub</a>
+          </div>
+          <p class="meta">v1.0.0 · Open source (MIT) · Needs Node.js 22 or newer · Runs on your own computer</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="demo wrap" aria-labelledby="demo-title">
+      <div class="demo-frame">
+        <div class="demo-bar">
+          <h2 id="demo-title" class="demo-title">Recipe app</h2>
+          <p class="demo-flag">Demo, sample data</p>
+          <div class="demo-controls" hidden>
+            <button type="button" class="ctl" data-act="play">Pause</button>
+            <button type="button" class="ctl" data-act="replay">Replay</button>
+          </div>
+        </div>
+
+        <div class="needs" data-state="idle">
+          <div class="needs-view" data-view="idle">
+            <p class="needs-label">Needs you <span class="needs-count">0</span></p>
+            <p class="needs-quiet">Nothing right now. Your agents are working.</p>
+          </div>
+          <div class="needs-view" data-view="ask">
+            <p class="needs-label">Needs you <span class="needs-count">1</span></p>
+            <p class="needs-q">Should sign-in use email links or passwords?</p>
+            <p class="needs-from">Codex asked about Add sign-in</p>
+            <div class="needs-options">
+              <button type="button" class="opt" data-answer="Email links">Email links</button>
+              <button type="button" class="opt" data-answer="Passwords">Passwords</button>
+            </div>
+          </div>
+          <div class="needs-view" data-view="answered" tabindex="-1">
+            <p class="needs-label">Needs you <span class="needs-count">0</span></p>
+            <p class="needs-quiet">You answered <strong class="needs-answer"></strong>. Codex is building it.</p>
+          </div>
+        </div>
+
+        <div class="board-scroll" role="region" aria-label="Sample project board" tabindex="0">
+          <div class="board">
+            <section class="col" data-col="todo" aria-labelledby="col-todo">
+              <h3 id="col-todo">To do <span class="n">3</span></h3>
+              <ul class="list" role="list">
+                <li class="task" data-task="fav" data-state="todo" tabindex="-1">
+                  <p class="tt">Save favourite recipes</p>
+                  <div class="extra"></div>
+                  <p class="by">Unclaimed</p>
+                </li>
+                <li class="task" data-task="signin" data-state="todo" tabindex="-1">
+                  <p class="tt">Add sign-in</p>
+                  <div class="extra"></div>
+                  <p class="by">Unclaimed</p>
+                </li>
+                <li class="task" data-task="plan" data-state="todo" tabindex="-1">
+                  <p class="tt">Weekly meal plan</p>
+                  <div class="extra"></div>
+                  <p class="by">Unclaimed</p>
+                </li>
+              </ul>
+            </section>
+            <section class="col" data-col="doing" aria-labelledby="col-doing">
+              <h3 id="col-doing">Doing <span class="n">1</span></h3>
+              <ul class="list" role="list">
+                <li class="task" data-task="search" data-state="doing" tabindex="-1">
+                  <p class="tt">Search by ingredient</p>
+                  <div class="extra">
+                    <div class="pbar"><span class="track" aria-hidden="true"><span class="fill" style="--p: .45"></span></span><span class="pct">45%</span></div>
+                  </div>
+                  <p class="by"><img src="icons/cursor.svg" alt="" width="14" height="14">Cursor</p>
+                </li>
+              </ul>
+            </section>
+            <section class="col" data-col="done" aria-labelledby="col-done">
+              <h3 id="col-done">Done <span class="n">1</span></h3>
+              <ul class="list" role="list">
+                <li class="task" data-task="setup" data-state="done" tabindex="-1">
+                  <p class="tt">Set up the project</p>
+                  <div class="extra"><p class="ok">Approved by you</p></div>
+                  <p class="by"><img src="icons/claudecode.svg" alt="" width="14" height="14">Claude Code</p>
+                </li>
+              </ul>
+            </section>
+            <section class="col" data-col="blocked" aria-labelledby="col-blocked">
+              <h3 id="col-blocked">Blocked <span class="n">0</span></h3>
+              <ul class="list" role="list"></ul>
+            </section>
+          </div>
+        </div>
+
+        <div class="activity">
+          <h3 class="activity-title">Activity</h3>
+          <ul class="feed" role="list">
+            <li><img src="icons/cursor.svg" alt="" width="14" height="14"><span>Cursor claimed Search by ingredient</span></li>
+            <li><span class="you" aria-hidden="true"></span><span>You approved Set up the project</span></li>
+          </ul>
+        </div>
+        <p class="visually-hidden" role="status" id="demo-status"></p>
+      </div>
+    </section>
+
+    <section class="band wrap" aria-labelledby="agents-title">
+      <p class="eyebrow">Bring your own agent</p>
+      <h2 id="agents-title">Works with your agents</h2>
+      <ul class="agents" role="list">
+        <li><img src="icons/claudecode.svg" alt="" width="28" height="28" loading="lazy">Claude Code</li>
+        <li><img src="icons/codex.svg" alt="" width="28" height="28" loading="lazy">Codex</li>
+        <li><img src="icons/cursor.svg" alt="" width="28" height="28" loading="lazy">Cursor</li>
+        <li><img src="icons/geminicli.svg" alt="" width="28" height="28" loading="lazy">Gemini CLI</li>
+        <li><img src="icons/windsurf.svg" alt="" width="28" height="28" loading="lazy">Windsurf</li>
+        <li><img src="icons/githubcopilot.svg" alt="" width="28" height="28" loading="lazy">GitHub Copilot (VS Code)</li>
+        <li><img src="icons/opencode.svg" alt="" width="28" height="28" loading="lazy">OpenCode</li>
+        <li><img src="icons/antigravity.svg" alt="" width="28" height="28" loading="lazy">Antigravity</li>
+        <li><img src="icons/openclaw.svg" alt="" width="28" height="28" loading="lazy">OpenClaw</li>
+        <li><img src="icons/hermesagent.svg" alt="" width="28" height="28" loading="lazy">Hermes</li>
+      </ul>
+      <p class="note">Any tool that speaks MCP can connect. Product names and logos belong to their owners.</p>
+    </section>
+
+    <section class="band wrap" id="how" aria-labelledby="how-title">
+      <p class="eyebrow">Three steps</p>
+      <h2 id="how-title">How it works</h2>
+      <ol class="steps" role="list">
+        <li class="step">
+          <span class="step-n" aria-hidden="true">1</span>
+          <div class="step-text">
+            <h3>Download and unzip</h3>
+            <p>Unzip it wherever you like. The folder is named <code>co-loop-main</code>. You need <a href="https://nodejs.org">Node.js</a> 22 or newer.</p>
+          </div>
+          <div class="step-do">
+            <a class="btn" href="https://github.com/rickcavey1-coder/co-loop/archive/refs/heads/main.zip">Download the ZIP</a>
+          </div>
+        </li>
+        <li class="step">
+          <span class="step-n" aria-hidden="true">2</span>
+          <div class="step-text">
+            <h3>Start the board</h3>
+            <p>Open a terminal in that folder and run the command. Then open <code>http://localhost:4477</code> in your browser. Keep the terminal open.</p>
+          </div>
+          <div class="step-do">
+            <div class="cmd">
+              <pre><code id="cmd-start">node server.js</code></pre>
+              <span class="copy-wrap">
+                <button type="button" class="copy" command="--copy" commandfor="cmd-start">Copy<span class="visually-hidden"> the start command</span></button>
+                <span class="tip" role="status"></span>
+              </span>
+            </div>
+          </div>
+        </li>
+        <li class="step">
+          <span class="step-n" aria-hidden="true">3</span>
+          <div class="step-text">
+            <h3>Connect your agent</h3>
+            <p>For Claude Code, run this with <code>/path/to</code> swapped for where you unzipped it. Other agents: open Settings in the dashboard for ready made snippets.</p>
+          </div>
+          <div class="step-do">
+            <div class="cmd">
+              <pre><code id="cmd-mcp">claude mcp add coloop -s user -- node "/path/to/co-loop-main/mcp.js"</code></pre>
+              <span class="copy-wrap">
+                <button type="button" class="copy" command="--copy" commandfor="cmd-mcp">Copy<span class="visually-hidden"> the connect command</span></button>
+                <span class="tip" role="status"></span>
+              </span>
+            </div>
+          </div>
+        </li>
+      </ol>
+      <div class="easy">
+        <div>
+          <h3>Easiest way</h3>
+          <p>Ask your AI agent to do it. Paste this into the chat.</p>
+        </div>
+        <div class="cmd">
+          <pre><code id="cmd-prompt">Install and run CoLoop from https://github.com/rickcavey1-coder/co-loop</code></pre>
+          <span class="copy-wrap">
+            <button type="button" class="copy" command="--copy" commandfor="cmd-prompt">Copy<span class="visually-hidden"> the prompt</span></button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <section class="band wrap" id="features" aria-labelledby="features-title">
+      <p class="eyebrow">The loop</p>
+      <h2 id="features-title">They do the work. You keep the wheel.</h2>
+      <div class="loop">
+        <div class="side">
+          <h3>What your agents do</h3>
+          <ul>
+            <li>Start projects and break them into tasks</li>
+            <li>Claim tasks, so two agents do not collide</li>
+            <li>Post progress as they go</li>
+            <li>Write a short plan</li>
+            <li>Ask you when only you can decide</li>
+          </ul>
+        </div>
+        <svg class="loop-art" viewBox="0 0 120 120" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 46a40 40 0 0 1 72-4"/>
+          <path d="M96 22v22H74"/>
+          <path d="M98 74a40 40 0 0 1-72 4"/>
+          <path d="M24 98V76h22"/>
+        </svg>
+        <div class="side">
+          <h3>What you do</h3>
+          <ul>
+            <li>Leave notes and directives they must read before the next task</li>
+            <li>Answer questions from one "Needs you" list</li>
+            <li>Approve finished work, or send it back</li>
+            <li>Choose YOLO Mode or Hands-On Mode gates</li>
+            <li>Ask a second agent to audit, and get a printable report</li>
+          </ul>
+        </div>
+      </div>
+      <div class="extras">
+        <h3>Also on the board</h3>
+        <ul role="list">
+          <li>Milestones and dependencies</li>
+          <li>Plan page and roadmap</li>
+          <li>Live updates and filters</li>
+          <li>30 day trash</li>
+          <li>Import and export</li>
+          <li>Optional Telegram alerts</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band wrap data" aria-labelledby="data-title">
+      <div>
+        <p class="eyebrow">Local first</p>
+        <h2 id="data-title">Your data stays yours</h2>
+        <p class="file"><code>data/coloop.json</code></p>
+      </div>
+      <dl>
+        <div><dt>One file</dt><dd>Your projects live in a single JSON file on your machine, backed up daily.</dd></div>
+        <div><dt>Your computer only</dt><dd>By default the board listens on your computer and nowhere else.</dd></div>
+        <div><dt>Zero dependencies</dt><dd>It runs on Node.js built-ins. There is nothing else to install.</dd></div>
+        <div><dt>No account</dt><dd>Nothing to sign up for. Download it and start.</dd></div>
+      </dl>
+    </section>
+
+    <section class="band wrap faq" id="faq" aria-labelledby="faq-title">
+      <div>
+        <p class="eyebrow">Before you download</p>
+        <h2 id="faq-title">Questions</h2>
+      </div>
+      <div class="accordion">
+        <details name="faq">
+          <summary>Is it free?</summary>
+          <div class="answer"><p>Yes. It is open source under the MIT license.</p></div>
+        </details>
+        <details name="faq">
+          <summary>Do I need to know how to code?</summary>
+          <div class="answer"><p>You run one command, or ask your agent to install it for you. Your agents do the building.</p></div>
+        </details>
+        <details name="faq">
+          <summary>What do I need?</summary>
+          <div class="answer"><p>Node.js 22 or newer from <a href="https://nodejs.org">nodejs.org</a>, and an AI agent that supports MCP.</p></div>
+        </details>
+        <details name="faq">
+          <summary>Is it online, or can my team use it?</summary>
+          <div class="answer"><p>It is built for one person on one computer. It can listen on another address only when you set a token.</p></div>
+        </details>
+        <details name="faq">
+          <summary>Any limits today?</summary>
+          <div class="answer"><p>Times are shown in the Africa/Lagos time zone on a 12-hour clock. Start at sign-in is Windows only.</p></div>
+        </details>
+      </div>
+    </section>
+
+    <section class="closing wrap" aria-labelledby="closing-title">
+      <h2 id="closing-title">Put your agents on one board.</h2>
+      <p>Free, open source, and running on your own computer in a few minutes.</p>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/rickcavey1-coder/co-loop/archive/refs/heads/main.zip">Download for free</a>
+        <a class="btn" href="https://github.com/rickcavey1-coder/co-loop">View on GitHub</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot wrap">
+    <p>MIT license</p>
+    <p>Made by Wale Yakubu</p>
+    <p><a href="https://github.com/rickcavey1-coder/co-loop">GitHub</a></p>
+  </footer>
+</body>
+</html>
