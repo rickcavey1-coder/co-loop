@@ -160,6 +160,9 @@ code.cmd{display:block;font:11px/1.5 var(--mono);background:#141414;border:1px s
 .task .det:empty{display:none}
 .task:hover .det:empty,.task .det:empty:focus{display:block}
 .wait{font-size:11.5px;color:var(--orange);overflow-wrap:anywhere}
+.why{font-size:11.5px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere;white-space:pre-wrap}
+.why-box{border-left:2px solid var(--red);padding:2px 0 2px 10px}
+.why-box b{display:block;font:11.5px/1.5 var(--mono);color:var(--red);font-weight:500}
 .reviewinfo{display:flex;flex-direction:column;gap:4px;border-left:2px solid var(--sand);padding-left:8px;font-size:12.5px;color:#cfcbc2;overflow-wrap:anywhere}
 .reviewinfo .sum{white-space:pre-wrap}
 .reviewinfo a{color:var(--sand);text-decoration:underline}
@@ -582,7 +585,7 @@ function checkItem(t){
     : t.status==='blocked' ? `<button class="btn sm" onclick="setTask('${t.id}','todo')">Unblock</button>`
     : `<button class="btn sm" onclick="setTask('${t.id}','todo')">Move to To do</button>`;
   return `<div class="item"><div class="row"><span class="pill ${stale?'stale':t.status==='blocked'?'blocked':''}">${stale?'stale':t.status==='review'?'to approve':t.status}</span><span class="meta">${esc(projName(t.projectId))}${t.agent?' · '+esc(t.agent):''} · ${stale?'no update since '+fmt(t.updatedAt):ago(t.statusAt)}</span></div>
-    <div>${esc(t.title)}</div>${t.detail?`<div class="meta" style="white-space:pre-wrap">${esc(t.detail)}</div>`:''}${t.status==='review'?reviewInfo(t):''}
+    <div>${esc(t.title)}</div>${t.status==='blocked'&&t.blockNote?`<div class="why">Blocked because: ${esc(t.blockNote)}</div>`:''}${t.detail?`<div class="meta" style="white-space:pre-wrap">${esc(t.detail)}</div>`:''}${t.status==='review'?reviewInfo(t):''}
     <div class="row">${actions}<button class="btn ghost sm" onclick="location.hash='#/p/${t.projectId}'">Open project</button></div></div>`;
 }
 /* checkpoints: an agent stopped at a clean stopping point and waits for Carry on or Start a fresh session */
@@ -740,12 +743,24 @@ function setupCard(){
     <form class="item" onsubmit="event.preventDefault();addToProject()" style="display:flex;flex-direction:column;gap:10px">
       <label for="setup_folder">Project folder</label>
       <input class="in" id="setup_folder" name="folder" type="text" value="${esc(setupFolderVal)}" placeholder="C:\\Users\\you\\my-project" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" aria-describedby="setup_note" oninput="setupFolderVal=this.value;$('#setup_cmd').textContent=setupCmd(this.value)">
-      <div class="meta" id="setup_note">Writes a short CoLoop section into that folder's CLAUDE.md, so its agents keep the board current. It also updates AGENTS.md if the folder has one. If the folder is not on the board yet, it is added. Running it twice is safe.</div>
-      <div class="row"><button type="submit" class="btn sand sm" id="setup_btn">Add to project</button></div>
+      <div class="meta" id="setup_note">Writes a short CoLoop section into that folder's CLAUDE.md, so its agents keep the board current. It also updates AGENTS.md if the folder has one. If the folder is not on the board yet, it is added. Running it twice is safe. Select folder opens a window on this computer, or you can type the path.</div>
+      <div class="row"><button type="button" class="btn sm" id="setup_pick" onclick="pickFolder()">Select folder</button><button type="submit" class="btn sand sm" id="setup_btn">Add to project</button></div>
       <div id="setup_out" role="status">${setupMsg}</div>
     </form>
     <div class="item"><div class="meta">Or run this from the co-loop folder:</div><code class="cmd" id="setup_cmd" onclick="copy(this.textContent)" title="Click to copy">${esc(setupCmd(setupFolderVal))}</code></div>
   </section>`;
+}
+async function pickFolder(){
+  const b = $('#setup_pick'); if (!b || b.disabled) return;
+  b.disabled = true; b.textContent = 'Opening...';
+  const r = await api('POST','/api/pick-folder',{start:setupFolderVal.trim()});
+  const el = $('#setup_pick'); if (el){ el.disabled = false; el.textContent = 'Select folder'; }
+  if (!r || !r.folder){ el?.focus(); return; }
+  setupFolderVal = r.folder;
+  const inp = $('#setup_folder'); if (inp) inp.value = r.folder;
+  const cmd = $('#setup_cmd'); if (cmd) cmd.textContent = setupCmd(r.folder);
+  // A pending re-render (the focusout handler waits 150ms) can replace the form, so move focus after it.
+  setTimeout(()=>$('#setup_btn')?.focus(), 200);
 }
 async function addToProject(){
   const b = $('#setup_btn');
@@ -795,6 +810,7 @@ function taskCard(t){
   return `<div class="task ${t.status}" draggable="true" ondragstart="event.dataTransfer.setData('text','${t.id}')" onclick="editTask('${t.id}')">
     <div class="tt">${esc(t.title)}</div>
     <div class="det" contenteditable="true" data-ph="Add detail" onclick="event.stopPropagation()" onfocus="this.parentElement.draggable=false" onblur="this.parentElement.draggable=true;saveDetail('${t.id}',this.innerText)">${esc(t.detail)}</div>
+    ${t.status==='blocked'&&t.blockNote?`<div class="why">Blocked because: ${esc(t.blockNote)}</div>`:''}
     ${t.status==='doing'?`<div class="pbar" title="${pctOf(t)}% done"><span class="track"><span class="fill" style="width:${pctOf(t)}%"></span></span><span class="pct">${pctOf(t)}%</span></div>`:''}
     ${t.status==='review'?reviewInfo(t):''}
     ${waits.length?`<div class="wait">Waiting on ${esc(waits.map(x=>x.title).join(', '))}</div>`:''}
@@ -1218,9 +1234,23 @@ async function sendBack(id){
   if (!await api('PATCH','/api/tasks/'+id,{status:'doing',note:'sent back'+(why.trim()?': '+why.trim():'')})) return;
   if (why.trim()) await api('POST',`/api/projects/${t.projectId}/notes`,{kind:'directive',body:`Rework "${t.title}": ${why.trim()}`});
 }
-function dropTask(ev,status,ms){
+/* The owner blocks a task: ask why first. Returns the reason ('' is allowed) or null when cancelled. */
+async function askBlockReason(){
+  const why = await ask('Why is this blocked?',{input:true,ok:'Block task',placeholder:'The agent sees this so it knows what to fix. You can leave it empty.'});
+  return why===null ? null : why.trim();
+}
+/* An agent that is already working reads this directive at its next get_project. */
+const tellAgentBlocked = (t,why) => api('POST',`/api/projects/${t.projectId}/notes`,{kind:'directive',body:`Blocked "${t.title}": ${why}`});
+async function dropTask(ev,status,ms){
   ev.preventDefault(); ev.currentTarget.classList.remove('over');
-  const id=ev.dataTransfer.getData('text'); if (taskById(id)) api('PATCH','/api/tasks/'+id, ms===undefined?{status}:{status, milestoneId: ms||null});
+  const id=ev.dataTransfer.getData('text'), t=taskById(id); if (!t) return;
+  const body = ms===undefined?{status}:{status, milestoneId: ms||null};
+  let why = null;
+  if (status==='blocked' && t.status!=='blocked'){
+    why = await askBlockReason(); if (why===null) return;
+    body.blockNote = why;
+  }
+  if (await api('PATCH','/api/tasks/'+id,body) && why) tellAgentBlocked(t,why);
 }
 async function addNote(pid){
   const el=$('#noteBody'), b=el.value.trim(); if(!b) return el.focus();
@@ -1255,6 +1285,7 @@ function editTask(id){
     ${waits.length?`<div class="wait">Waiting on ${esc(waits.map(x=>x.title).join(', '))}</div>`:''}
     ${t.agent?`<div class="meta">Agent: ${esc(t.agent)}${t.claimedAt?' · claimed '+fmt(t.claimedAt):''}</div>`:''}
     ${t.ownerGate?'<div class="meta"><span class="pill call">&#128274; Your call</span> Only you can close this. Agents cannot touch it.</div>':''}
+    ${t.status==='blocked'&&t.blockNote?`<div class="why-box" role="note"><b>Why it is blocked</b><div class="why">${esc(t.blockNote)}</div></div>`:''}
     <label>Title<input class="in" id="et_title" value="${esc(t.title)}"></label>
     <label>Detail<textarea class="in" id="et_detail">${esc(t.detail)}</textarea></label>
     ${t.status==='doing'?`<label>Progress <span class="meta" id="et_pv">${pctOf(t)}%</span><input type="range" id="et_prog" min="0" max="100" step="5" value="${pctOf(t)}" oninput="$('#et_pv').textContent=this.value+'%'"></label>`:''}
@@ -1278,7 +1309,15 @@ async function saveTask(id){
   if ($('#et_ms')) body.milestoneId = $('#et_ms').value || null;
   // Dependencies on tasks that were deleted are dropped here.
   body.blockedBy = [...document.querySelectorAll('#layer input[name=dep]:checked')].map(x=>x.value);
-  if (await api('PATCH','/api/tasks/'+id,body)){ closeModal(); load(); }
+  // Blocking asks why first. The edit window is kept aside so Cancel brings it back with everything typed.
+  let why = null; const kept = [...$('#layer').childNodes];
+  if (body.status==='blocked' && t.status!=='blocked'){
+    why = await askBlockReason();
+    if (why===null){ $('#layer').replaceChildren(...kept); $('#et_status')?.focus(); return; }
+    body.blockNote = why;
+  }
+  if (await api('PATCH','/api/tasks/'+id,body)){ if (why) tellAgentBlocked(t,why); closeModal(); load(); }
+  else if (why!==null) $('#layer').replaceChildren(...kept);
 }
 async function delTask(id){
   if (!await api('DELETE','/api/tasks/'+id)) return;
@@ -1305,7 +1344,7 @@ async function enableAlerts(){ await Notification.requestPermission(); redraw();
 function ask(title,{input=false,ok='OK',placeholder=''}={}){
   return new Promise(res=>{
     if (window._askDone) window._askDone(null);
-    modal(`<h3>${esc(title)}</h3>${input?`<textarea class="in" id="ask_in" placeholder="${esc(placeholder)}"></textarea>`:''}<div class="row" style="justify-content:flex-end"><button class="btn ghost" onclick="_askDone(null)">Cancel</button><button class="btn sand" onclick="_askDone(${input?"$('#ask_in').value":'true'})">${ok}</button></div>`);
+    modal(`<h3>${esc(title)}</h3>${input?`<textarea class="in" id="ask_in" aria-label="${esc(title)}" placeholder="${esc(placeholder)}"></textarea>`:''}<div class="row" style="justify-content:flex-end"><button class="btn ghost" onclick="_askDone(null)">Cancel</button><button class="btn sand" onclick="_askDone(${input?"$('#ask_in').value":'true'})">${ok}</button></div>`);
     window._askDone = v => { window._askDone = null; $('#layer').innerHTML=''; res(v); if (pendingRender) render(); };
     if (input) setTimeout(()=>$('#ask_in')?.focus(),0);
   });

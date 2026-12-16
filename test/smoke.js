@@ -518,6 +518,32 @@ const json = (r) => { assert.ok(!r.isError, r.content[0].text); return JSON.pars
   ir = await initRun([path.join(cli, 'gone')]);
   assert.equal(ir.code, 1); assert.match(ir.err, /does not exist/); assert.ok(!/\n\s+at /.test(ir.err), 'no stack trace');
 
+  // POST /api/pick-folder: owner only. The real Windows window is never opened here, COLOOP_PICK_FOLDER_STUB stands in for it.
+  [s, b] = await api('POST', '/api/pick-folder', { start: web }, { 'x-coloop-actor': 'Claude Code' }); assert.equal(s, 403, 'agents cannot open the folder window');
+  const pickBase = async (port, stub) => { server(port, tmp(), { COLOOP_PICK_FOLDER_STUB: stub }); const base = `http://localhost:${port}`; await up(base); return base; };
+  [s, b] = await call(await pickBase(4484, web), 'POST', '/api/pick-folder', { start: '' }); assert.equal(s, 200); assert.equal(b.ok, true); assert.equal(b.folder, web, 'returns the chosen folder');
+  [s, b] = await call(await pickBase(4485, ''), 'POST', '/api/pick-folder', {}); assert.equal(s, 200); assert.equal(b.ok, true); assert.equal(b.folder, '', 'cancelled gives an empty folder');
+  [s, b] = await call(await pickBase(4486, 'fail'), 'POST', '/api/pick-folder', {}); assert.equal(s, 501); assert.match(b.error, /Type the path instead/); assert.ok(!/\n\s+at /.test(b.error), 'plain error');
+
+  // Blocking a task keeps the reason (blockNote); leaving Blocked clears it.
+  [, b] = await api('POST', `/api/projects/${pid}/tasks`, { title: 'Blk' }); const bid = b[0].id;
+  assert.equal(b[0].blockNote, '', 'new tasks start without a reason');
+  [s, t] = await api('PATCH', `/api/tasks/${bid}`, { blockNote: 'ignored while not blocked' }); assert.equal(t.blockNote, '', 'ignored when the task is not blocked');
+  [s, t] = await api('PATCH', `/api/tasks/${bid}`, { status: 'blocked', blockNote: '  Needs the API key  ' });
+  assert.equal(t.status, 'blocked'); assert.equal(t.blockNote, 'Needs the API key', 'trimmed and stored');
+  [, b] = await api('GET', '/api/state'); assert.equal(b.tasks.find((x) => x.id === bid).blockNote, 'Needs the API key', 'state carries it');
+  assert.ok(b.events.some((e) => e.taskId === bid && e.actor === 'me' && e.text === 'blocked "Blk": Needs the API key'), 'owner block is logged with the reason');
+  [, b] = await api('GET', `/api/projects/${pid}`); assert.equal(b.tasks.find((x) => x.id === bid).blockNote, 'Needs the API key', 'get_project carries it');
+  [s, t] = await api('PATCH', `/api/tasks/${bid}`, { progress: 10 }); assert.equal(t.blockNote, 'Needs the API key', 'unrelated edits keep it');
+  [s, t] = await api('PATCH', `/api/tasks/${bid}`, { status: 'todo' }); assert.equal(t.status, 'todo'); assert.equal(t.blockNote, '', 'leaving Blocked clears it');
+  [s, t] = await api('PATCH', `/api/tasks/${bid}`, { status: 'blocked' }); assert.equal(t.blockNote, '', 'blocking without a reason stores none');
+  [s, t] = await api('PATCH', `/api/tasks/${bid}`, { status: 'blocked', blockNote: 'x'.repeat(1500) }); assert.equal(t.blockNote, 'x'.repeat(1000), 'over-long reason is cut to 1000');
+  [s, t] = await api('PATCH', `/api/tasks/${bid}`, { status: 'doing', blockNote: 'stale' }); assert.equal(t.blockNote, '', 'cleared when it moves on');
+  t = json(await tool('update_task', { task_id: bid, status: 'blocked', block_reason: 'Waiting on the owner for a login' }));
+  assert.equal(t.blockNote, 'Waiting on the owner for a login', 'agents can give a reason through the bridge');
+  [, b] = await api('GET', '/api/state'); assert.ok(!b.events.some((e) => e.actor === 'Smoke' && e.text.startsWith('blocked "Blk"')), 'only owner blocks add the reason line');
+  [s, t] = await api('PATCH', `/api/tasks/${bid}`, { status: 'todo' }); assert.equal(t.blockNote, '');
+
   // Another host without a token is refused.
   const open = server(4481, tmp(), { COLOOP_HOST: '0.0.0.0' });
   assert.equal(await new Promise((res) => open.on('exit', res)), 1);

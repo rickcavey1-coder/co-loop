@@ -45,10 +45,11 @@ const taskSchema = { type: 'object', properties: {
   title: { type: 'string' }, detail: { type: 'string' }, priority, agent: { type: 'string' },
   owner_gate: { type: 'boolean', description: 'Mark this as an owner gate: a decision or sign-off only the owner can claim, change, close or delete. Titles starting "Gate:" are flagged automatically.' }, ...refProps }, required: ['title'] };
 
-function toApi({ milestone_id, blocked_by, owner_gate, ...rest }) {
+function toApi({ milestone_id, blocked_by, owner_gate, block_reason, ...rest }) {
   if (owner_gate !== undefined) rest.ownerGate = owner_gate;
   if (milestone_id !== undefined) rest.milestoneId = milestone_id;
   if (blocked_by !== undefined) rest.blockedBy = blocked_by;
+  if (block_reason !== undefined) rest.blockNote = block_reason;
   return rest;
 }
 
@@ -142,6 +143,7 @@ const tools = {
       title: { type: 'string' }, detail: { type: 'string' }, priority,
       progress: { type: 'number', description: 'How far along a task in doing is, 0 to 100. The board shows it as a progress bar. Update it as you work.' },
       note: { type: 'string', description: 'Short progress note shown in the activity feed' },
+      block_reason: { type: 'string', description: 'When status is blocked: why, in one or two plain sentences. The owner sees it on the task card. The board clears it when the task leaves blocked.' },
       summary: { type: 'string', description: 'What the owner should check, in plain language. Send it when moving to review.' },
       links: { type: 'array', items: { type: 'string' }, description: 'File paths, commit ids or pull request URLs to check' },
       ...refProps }, required: ['task_id'] },

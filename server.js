@@ -69,6 +69,7 @@ function migrate(raw) {
   for (const t of d.tasks) {
     t.files = Array.isArray(t.files) ? t.files : [];
     t.summary = t.summary || '';
+    t.blockNote = t.status === 'blocked' && typeof t.blockNote === 'string' ? t.blockNote.slice(0, 1000) : '';
     t.progress = Number.isFinite(t.progress) ? t.progress : 0;
     t.links = t.links || [];
     t.milestoneId = t.milestoneId || null;
@@ -260,13 +261,15 @@ function detailRefusal(list, actor) {
 }
 const FP_DETAIL = 'Came from your project map. The agent will explain it in plain words when it picks it up.';
 const clampPct = (v) => Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
+const BLOCK_NOTE_MAX = 1000;
+const cleanBlockNote = (v) => String(v == null ? '' : v).trim().slice(0, BLOCK_NOTE_MAX);
 function addTask(projectId, t, actor) {
   const task = {
     id: id('t'), projectId, title: String(t.title || 'Untitled task'), detail: t.detail || '',
     status: STATUSES.includes(t.status) ? t.status : 'todo',
     priority: PRIORITIES.includes(t.priority) ? t.priority : 'med',
     agent: t.agent || '', createdBy: actor || 'me', createdAt: now(), updatedAt: now(), statusAt: now(),
-    summary: t.summary || '', progress: clampPct(t.progress), links: toLinks(t.links), milestoneId: t.milestoneId || null,
+    summary: t.summary || '', blockNote: t.status === 'blocked' ? cleanBlockNote(t.blockNote) : '', progress: clampPct(t.progress), links: toLinks(t.links), milestoneId: t.milestoneId || null,
     blockedBy: Array.isArray(t.blockedBy) ? t.blockedBy : [], claimedAt: null, deletedAt: null, files: toFiles(t.files),
     ownerGate: t.ownerGate === true || GATE_TITLE.test(String(t.title || '')),
   };
@@ -362,6 +365,39 @@ function setAutostart(on) {
     if (!err && autostart().enabled) return resolve([200, autostart()]);
     console.error('start at sign-in failed:', errOut || err?.message);
     resolve([500, { error: 'could not add the startup shortcut. Run scripts\\install-startup.ps1 yourself to see why.' }]);
+  }));
+}
+/* Select folder (Windows): the board opens the folder window itself, because a browser never reveals a full path. One window at a time. */
+const PICK_FOLDER_PS = [
+  'Add-Type -AssemblyName System.Windows.Forms',
+  '[System.Windows.Forms.Application]::EnableVisualStyles()',
+  '$owner = New-Object System.Windows.Forms.Form',
+  '$owner.TopMost = $true; $owner.ShowInTaskbar = $false; $owner.Opacity = 0',
+  "$owner.StartPosition = 'CenterScreen'; $owner.Size = New-Object System.Drawing.Size(1, 1)",
+  '$owner.Show(); $owner.Activate()',
+  '$d = New-Object System.Windows.Forms.FolderBrowserDialog',
+  "$d.Description = 'Choose the project folder'; $d.ShowNewFolderButton = $true",
+  '$start = $env:COLOOP_PICK_START',
+  'if ($start -and (Test-Path -LiteralPath $start -PathType Container)) { $d.SelectedPath = $start }',
+  '$r = $d.ShowDialog($owner)',
+  '$owner.Close()',
+  '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+  'if ($r -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }',
+].join('; ');
+const PICK_FAIL = [501, { error: 'Choosing a folder only works on Windows when the board runs on your own computer. Type the path instead.' }];
+let pickerOpen = false;
+function pickFolder(start) {
+  if (pickerOpen) return Promise.resolve([409, { error: 'A folder window is already open.' }]);
+  const stub = process.env.COLOOP_PICK_FOLDER_STUB;
+  if (stub !== undefined) return Promise.resolve(stub === 'fail' ? PICK_FAIL : [200, { ok: true, folder: stub }]);
+  if (process.platform !== 'win32') return Promise.resolve(PICK_FAIL);
+  const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const args = ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-Command', PICK_FOLDER_PS];
+  pickerOpen = true;
+  return new Promise((resolve) => execFile(shell, args, { windowsHide: true, timeout: 5 * 60e3, env: { ...process.env, COLOOP_PICK_START: start } }, (err, out, errOut) => {
+    pickerOpen = false;
+    if (err) { console.error('select folder failed:', errOut || err.message); return resolve(PICK_FAIL); }
+    resolve([200, { ok: true, folder: String(out || '').trim() }]);
   }));
 }
 /* one-click connect: add the CoLoop MCP server to an agent, by its own CLI or by merging its config file */
@@ -726,6 +762,11 @@ const routes = [
     const noDetail = detailRefusal(Array.isArray(b.tasks) ? b.tasks : [], actor); if (noDetail) return noDetail;
     return [201, projectView(startProject(b, actor))];
   }],
+  /* Opens the Windows folder window on this computer and returns the chosen path (folder is '' when cancelled). */
+  ['POST', /^\/api\/pick-folder$/, async (m, b, { actor }) => {
+    if (actor !== 'me') return ownerOnly;
+    return pickFolder(String(b.start || '').trim());
+  }],
   /* One-step setup from the Settings page: find or start the project for a folder, then write the CoLoop section into its CLAUDE.md. */
   ['POST', /^\/api\/setup$/, (m, b, { actor }) => {
     if (actor !== 'me') return ownerOnly;
@@ -900,8 +941,13 @@ const routes = [
       t.statusAt = now();
       if (b.summary !== undefined) t.summary = String(b.summary);
       if (b.links !== undefined) t.links = toLinks(b.links);
+      // The reason belongs to the block: set it when blocking, clear it when the task leaves Blocked.
+      t.blockNote = t.status === 'blocked' ? cleanBlockNote(b.blockNote) : '';
+      if (actor === 'me' && t.blockNote) log(t.projectId, actor, `blocked "${t.title}": ${t.blockNote}`, t.id);
       notifyStatus(t, actor);
       if (t.status === 'done') unblockDependents(t, actor);
+    } else if (t.status === 'blocked' && b.blockNote !== undefined) {
+      t.blockNote = cleanBlockNote(b.blockNote);
     }
     for (const k of ['title', 'detail', 'priority', 'agent', 'summary']) {
       if (b[k] === undefined) continue;
@@ -1099,7 +1145,7 @@ const routes = [
     const t = a.taskId && liveTask(a.taskId);
     if (a.status !== 'submitted' || !t) return [409, { error: 'only a submitted task audit can send the task back' }];
     const lines = a.findings.map((f) => `- [${f.severity}] ${f.title}${f.file ? ` (${f.file}${f.line ? ':' + f.line : ''})` : ''}${f.detail ? `: ${f.detail}` : ''}`);
-    if (t.status !== 'doing') { t.status = 'doing'; t.statusAt = now(); t.summary = ''; t.links = []; }
+    if (t.status !== 'doing') { t.status = 'doing'; t.statusAt = now(); t.summary = ''; t.links = []; t.blockNote = ''; }
     t.updatedAt = now();
     a.sentBackAt = now();
     db.notes.push({ id: id('n'), projectId: t.projectId, kind: 'directive', from: 'me', actor: 'me', status: 'open', response: '', createdAt: now(), resolvedAt: null, seenAt: null,

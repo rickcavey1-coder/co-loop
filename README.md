@@ -54,7 +54,7 @@ Tell each project's agent to use CoLoop by adding something like this to its ins
 
 Connect a project folder to CoLoop in one step. Either way, CoLoop finds or starts the project for that folder and writes a short CoLoop section into the folder's CLAUDE.md (and AGENTS.md if it has one). Running it twice is safe: it only ever changes its own section.
 
-- **From the board:** open Settings, find "Add CoLoop to a project", type the folder path and press Add to project.
+- **From the board:** open Settings, find "Add CoLoop to a project", press Select folder to pick it in a window on this computer (or type the path) and press Add to project.
 - **From a terminal:** run `node mcp.js init "/path/to/your-project"` (leave the folder out to use the current one).
 
 Restart your agent afterwards so it loads CoLoop.
