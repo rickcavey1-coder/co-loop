@@ -14,6 +14,7 @@ A lean project board for you and your AI agents. Agents start projects, break th
 - Milestones, task dependencies, task claims so two agents do not collide.
 - A plan page per project: agents write a short overview, architecture and repo map, and a roadmap ticks off as tasks finish. Auditors read the plan, so they know where to look.
 - Approval gates in Settings: YOLO Mode lets agents run on their own, Hands-On Mode makes them wait for your OK. Set it separately for approving a plan before work starts and for marking tasks done. A first-run dialog asks you to pick both and connect an agent.
+- Optional project map: add Floorplan (a free plugin for Claude Code and Codex) in one click from Settings. CoLoop then shows a Map tab, turns its plan into tasks, and turns its open questions into items on your "Needs you" list. Without it, CoLoop draws a simple map from the plan.
 - Audits: ask a second agent to review finished work and get a printable report.
 - Live updates, filters, archive, 30 day trash, import and export, optional Telegram alerts.
 
@@ -48,6 +49,16 @@ claude mcp add coloop -s user -- node "/path/to/co-loop/mcp.js"
 The bridge starts the board for you if it is not running. Other agents: open Settings in the dashboard for ready made snippets.
 
 Tell each project's agent to use CoLoop by adding something like this to its instructions (CLAUDE.md, AGENTS.md): "This project is tracked on CoLoop (MCP server coloop). Call list_projects at session start, claim_task before working, update tasks as you go, and ask_owner for decisions only the owner can make."
+
+## Optional: Floorplan project map
+
+[Floorplan](https://github.com/haydenschmitty/floorplan) draws a map of a project and asks questions before your agent builds. It only runs in Claude Code and Codex, and it is not required.
+
+- Add it from Settings (Project map) or from a project's Map tab. CoLoop runs the two install commands for you.
+- Ask your agent for a floorplan. When a `floorplan/` folder appears in the project, CoLoop imports its plan as tasks, its questions as "Needs you" items, and a "Gate:" task if public actions can change data. Nothing is imported twice.
+- CoLoop only reads those files. It never changes them or calls Floorplan.
+- Agents Floorplan does not support still get a simple map drawn from the project plan.
+- Add `floorplan/` to the project's .gitignore.
 
 ## Configuration
 
