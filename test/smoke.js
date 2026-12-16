@@ -311,6 +311,16 @@ const json = (r) => { assert.ok(!r.isError, r.content[0].text); return JSON.pars
   [s, b] = await api('POST', `/api/projects/${dp}/tasks`, { actor: 'Smoke', tasks: [{ title: 'Fine', detail: 'Adds a simple login page so you can sign in.' }] }); assert.equal(s, 201);
   [s] = await api('PATCH', `/api/tasks/${b[0].id}`, { actor: 'Smoke', detail: '' }); assert.equal(s, 400, 'agent cannot blank a Detail');
   [s] = await api('POST', `/api/projects/${dp}/tasks`, { tasks: [{ title: 'Owner adds' }] }); assert.equal(s, 201, 'the owner may add a task with no Detail');
+  // Resume view: ready tasks only, in order, no gates, no claimed or blocked ones.
+  [, b] = await api('POST', '/api/projects', { name: 'Resume', folder: 'C:/resume' });
+  const rp = b.project.id;
+  [, b] = await api('POST', `/api/projects/${rp}/milestones`, { title: 'Second', order: 2 }); const rm2 = b.id;
+  [, b] = await api('POST', `/api/projects/${rp}/milestones`, { title: 'First', order: 1 }); const rm1 = b.id;
+  [, b] = await api('POST', `/api/projects/${rp}/tasks`, { tasks: [{ title: 'Late', milestoneId: rm2 }, { title: 'Early', milestoneId: rm1 }, { title: 'Gate: ok', milestoneId: rm1 }] });
+  const rEarly = b[1].id;
+  [, b] = await api('POST', `/api/projects/${rp}/tasks`, { tasks: [{ title: 'Waits', milestoneId: rm1, blockedBy: [rEarly] }] });
+  [, b] = await api('GET', `/api/projects/${rp}`);
+  assert.deepEqual(b.next.map((x) => x.title), ['Early', 'Late']); assert.equal(b.currentMilestoneId, rm1); assert.equal(b.latestCheckpoint, null);
   // The auditor gets the plan, the repo map and per-task files.
   [, b] = await api('POST', '/api/audits', { projectId: pp, taskId: pt, auditor: 'Codex' });
   const pa = json(await tool('get_audit_request', { audit_id: b.id }));

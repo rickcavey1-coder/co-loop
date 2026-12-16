@@ -292,6 +292,23 @@ function projectView(p) {
     events: db.events.filter((e) => e.projectId === p.id).slice(-40),
   };
 }
+function resumeView(p) {
+  // Where a fresh session should start: ready tasks in milestone order, the milestone in play, and (from M2) the last checkpoint.
+  const tasks = liveTasks(p.id);
+  const isDone = (t) => t.status === 'done' || t.status === 'review';
+  const order = new Map(p.milestones.map((m) => [m.id, m.order]));
+  const rank = (t) => (order.has(t.milestoneId) ? order.get(t.milestoneId) : Infinity);
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const held = (t) => t.claimedAt && t.agent && Date.now() - new Date(t.claimedAt) < CLAIM_MS;
+  const ready = tasks
+    .filter((t) => t.status === 'todo' && !t.ownerGate && !held(t) && (t.blockedBy || []).every((id) => !byId.has(id) || isDone(byId.get(id))))
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i)
+    .slice(0, 5)
+    .map(({ t }) => ({ id: t.id, title: t.title, detail: t.detail, milestoneId: t.milestoneId || null, priority: t.priority }));
+  const open = [...p.milestones].sort((a, b) => a.order - b.order).find((m) => tasks.some((t) => t.milestoneId === m.id && t.status !== 'done'));
+  return { next: ready, currentMilestoneId: open ? open.id : null, latestCheckpoint: null };
+}
 function stateView() {
   const projects = db.projects.filter((p) => !p.deletedAt);
   const live = new Set(projects.map((p) => p.id));
@@ -647,7 +664,7 @@ const routes = [
       }
       if (changed) save();
     }
-    return [200, projectView(p)];
+    return [200, { ...projectView(p), ...resumeView(p) }];
   }],
   ['PATCH', /^\/api\/projects\/(\w+)$/, (m, b, { actor }) => {
     const p = liveProject(m[1]);

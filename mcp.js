@@ -104,7 +104,7 @@ const tools = {
     run: (a) => api('POST', '/api/projects', a),
   },
   get_project: {
-    description: 'Read one project: its plan, tasks, milestones, the owner\'s notes and directives, answers to your questions and recent activity. The approval field says whether you may build now (canBuild) and how finished tasks are handled. Call this before starting work and between tasks. If status is "paused" or "archived", stop work and tell the user.',
+    description: 'Read one project: its plan, tasks, milestones, the owner\'s notes and directives, answers to your questions and recent activity. The approval field says whether you may build now (canBuild) and how finished tasks are handled. It also returns next (up to 5 ready tasks to start with), currentMilestoneId and latestCheckpoint, so a fresh session only needs list_projects and get_project to know where to begin. Call this before starting work and between tasks. If status is "paused" or "archived", stop work and tell the user.',
     inputSchema: { type: 'object', properties: { project_id: { type: 'string' } }, required: ['project_id'] },
     run: (a) => api('GET', `/api/projects/${a.project_id}`),
   },
@@ -191,7 +191,7 @@ const tools = {
 
 const INSTRUCTIONS = `CoLoop is the owner's project board. Keep it current as you work:
 1. At the start, call list_projects. Use the project whose folder matches your working directory. If none matches, create_project with a task breakdown and folder set to your working directory.
-2. Call get_project before work and between tasks. Act on open owner notes and directives first, then fold_note each one. If the project is paused or archived, stop and tell the user. Writes are refused then, except post_update and ask_owner.
+2. Call get_project before work and between tasks. Its next list, currentMilestoneId and latestCheckpoint tell a fresh session where to start. Act on open owner notes and directives first, then fold_note each one. If the project is paused or archived, stop and tell the user. Writes are refused then, except post_update and ask_owner.
 3. Call claim_task before you work on a task. If another agent holds it, pick another one.
 4. Move tasks with update_task (doing when you start, blocked with a note if stuck). While a task is in doing, keep its progress (0 to 100) up to date so the board's progress bar grows. When it is finished, move it to review with a short summary and links (files, commit, pull request): the owner then approves it or sends it back. Use done only when nothing needs checking.
 5. Post short plain-language updates with post_update, with task_id on long tasks so they do not look stale.
