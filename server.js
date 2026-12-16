@@ -39,6 +39,9 @@ const PLAN_STATUSES = ['draft', 'approved'];
 const PLAN_FIELDS = ['overview', 'architecture', 'repoMap'];
 const PLAN_MAX = 20000, PLAN_HISTORY = 4;
 const DAY = 864e5, CLAIM_MS = 2 * 3600e3, PRESENCE_THROTTLE = 30e3;
+// A checkpoint pauses new claims for this long, then stays on the board as a reminder. Fractions of a minute are fine (tests use them).
+const CHECKPOINT_MS = (Number(process.env.COLOOP_CHECKPOINT_MINUTES) > 0 ? Number(process.env.COLOOP_CHECKPOINT_MINUTES) : 30) * 60e3;
+const CHECKPOINT_ANSWERS = ['Carry on', 'Start a fresh session'];
 
 const now = () => new Date().toISOString();
 const STARTED = now();
@@ -52,6 +55,8 @@ function migrate(raw) {
     p.lastAgentAt = p.lastAgentAt || null;
     p.deletedAt = p.deletedAt || null;
     p.plan = p.plan || null;
+    // Checkpoint pause: hands-on holds new claims until the owner answers, yolo only shows the checkpoint under Needs you.
+    p.checkpointMode = GATE_MODES.includes(p.checkpointMode) ? p.checkpointMode : 'hands-on';
     if (p.plan) {
       for (const k of PLAN_FIELDS) p.plan[k] = String(p.plan[k] || '');
       p.plan.status = PLAN_STATUSES.includes(p.plan.status) ? p.plan.status : 'draft';
@@ -181,9 +186,26 @@ function seenAgent(name, client) {
 // Agents cannot write to a paused or archived project. Updates and questions are always allowed.
 function locked(p, actor) {
   if (actor === 'me' || !['paused', 'archived'].includes(p.status)) return null;
-  return [409, { error: `Project "${p.name}" is ${p.status}. Stop work on it and tell the user. Only post_update and ask_owner are allowed.` }];
+  return [409, { error: `Project "${p.name}" is ${p.status}. Stop work on it and tell the user. Only post_update, ask_owner and post_checkpoint are allowed.` }];
 }
 const toLinks = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => String(x).trim()).filter(Boolean);
+
+/* checkpoints: an agent stops at a clean stopping point and the owner answers Carry on or Start a fresh session */
+const CP_FIELDS = [['what_works', 'whatWorks'], ['how_checked', 'howChecked'], ['not_done', 'notDone'], ['choices', 'choices'], ['whats_next', 'whatsNext']];
+const checkpointsOf = (p) => db.notes.filter((n) => n.projectId === p.id && n.kind === 'checkpoint' && n.status !== 'withdrawn');
+const checkpointBlocking = (n) => Date.now() - new Date(n.createdAt) < CHECKPOINT_MS;
+// The checkpoint (if any) that stops agents from claiming tasks right now.
+function checkpointBlock(p, actor) {
+  if (actor === 'me' || p.checkpointMode === 'yolo') return null;
+  const n = checkpointsOf(p).find((x) => x.status === 'open' && checkpointBlocking(x));
+  if (!n) return null;
+  return [409, { error: `The owner has a checkpoint waiting on "${p.name}". Stop and tell them, then wait until they choose Carry on or Start a fresh session. Do not start another task.` }];
+}
+function checkpointView(n) {
+  const open = n.status === 'open';
+  return { id: n.id, status: n.status, actor: n.actor, createdAt: n.createdAt, ...n.checkpoint,
+    answer: n.answer || null, blocking: open && checkpointBlocking(n), reminder: open && !checkpointBlocking(n) };
+}
 
 function dependsOn(fromId, targetId, seen = new Set()) {
   if (fromId === targetId) return true;
@@ -293,7 +315,7 @@ function projectView(p) {
   };
 }
 function resumeView(p) {
-  // Where a fresh session should start: ready tasks in milestone order, the milestone in play, and (from M2) the last checkpoint.
+  // Where a fresh session should start: ready tasks in milestone order, the milestone in play, and the last checkpoint.
   const tasks = liveTasks(p.id);
   const isDone = (t) => t.status === 'done' || t.status === 'review';
   const order = new Map(p.milestones.map((m) => [m.id, m.order]));
@@ -307,7 +329,8 @@ function resumeView(p) {
     .slice(0, 5)
     .map(({ t }) => ({ id: t.id, title: t.title, detail: t.detail, milestoneId: t.milestoneId || null, priority: t.priority }));
   const open = [...p.milestones].sort((a, b) => a.order - b.order).find((m) => tasks.some((t) => t.milestoneId === m.id && t.status !== 'done'));
-  return { next: ready, currentMilestoneId: open ? open.id : null, latestCheckpoint: null };
+  const cps = checkpointsOf(p);
+  return { next: ready, currentMilestoneId: open ? open.id : null, latestCheckpoint: cps.length ? checkpointView(cps[cps.length - 1]) : null };
 }
 function stateView() {
   const projects = db.projects.filter((p) => !p.deletedAt);
@@ -516,6 +539,7 @@ function importError(d) {
   const okSettings = d.settings === undefined || (d.settings && typeof d.settings === 'object'
     && (!d.settings.approval || [d.settings.approval.taskDone, d.settings.approval.planStart].every((v) => v === undefined || GATE_MODES.includes(v))));
   const ok = okSettings && d.projects.every((p) => okId(p.id) && P_STATUSES.includes(p.status) && (p.milestones || []).every((m) => okId(m.id))
+      && (p.checkpointMode === undefined || GATE_MODES.includes(p.checkpointMode))
       && (!p.plan || (typeof p.plan === 'object' && PLAN_STATUSES.includes(p.plan.status))))
     && d.tasks.every((t) => okId(t.id) && okId(t.projectId) && STATUSES.includes(t.status) && PRIORITIES.includes(t.priority)
       && optId(t.milestoneId) && (t.blockedBy || []).every(okId))
@@ -589,6 +613,54 @@ ${body}
 </body></html>`;
 }
 
+/* drift check: compare the checkbox lines of an agent's progress file with the board. Read-only, it only suggests fixes. */
+const normTitle = (s) => String(s || '').toLowerCase().replace(/\bt_[a-z0-9]{6}\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+function parseProgress(text) {
+  const out = [];
+  String(text || '').split(/\r?\n/).forEach((line, i) => {
+    const m = line.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.+?)\s*$/);
+    if (!m) return;
+    const raw = m[2], idm = raw.match(/\bt_[a-z0-9]{6}\b/);
+    out.push({ line: i + 1, ticked: m[1] !== ' ', taskId: idm ? idm[0] : '', title: raw.replace(/\bt_[a-z0-9]{6}\b/g, '').replace(/[`*_]/g, '').replace(/\s+/g, ' ').trim().slice(0, 160), norm: normTitle(raw) });
+  });
+  return out;
+}
+function driftView(p, text, planVersion) {
+  const items = parseProgress(text), tasks = liveTasks(p.id), used = new Set(), found = [];
+  const sameTitle = (a, b) => !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 12 && (a.includes(b) || b.includes(a))));
+  const mine = items.map((it) => {
+    let t = it.taskId ? tasks.find((x) => x.id === it.taskId && !used.has(x.id)) : null;
+    if (!t) t = tasks.find((x) => !used.has(x.id) && sameTitle(normTitle(x.title), it.norm)) || null;
+    if (t) used.add(t.id);
+    return { it, t };
+  });
+  for (const { it, t } of mine) {
+    if (!t) {
+      found.push({ type: 'missing_on_board', title: it.title, fileLine: it.line, fileTicked: it.ticked,
+        fix: `Add "${it.title}" to the board with add_tasks, or remove the line from the progress file if the work was dropped.` });
+      continue;
+    }
+    const boardDone = t.status === 'done', boardReview = t.status === 'review';
+    if (it.ticked && !boardDone && !boardReview)
+      found.push({ type: 'ticked_mismatch', taskId: t.id, title: t.title, fileLine: it.line, fileTicked: true, boardStatus: t.status,
+        fix: `The progress file says "${t.title}" is done but the board has it in ${t.status}. If it is finished, move it to review with update_task. If not, untick it in the file.` });
+    else if (!it.ticked && boardDone)
+      found.push({ type: 'ticked_mismatch', taskId: t.id, title: t.title, fileLine: it.line, fileTicked: false, boardStatus: t.status,
+        fix: `The board has "${t.title}" done but the progress file still shows it open. Tick it in the file.` });
+  }
+  for (const t of tasks) if (!used.has(t.id))
+    found.push({ type: 'missing_in_progress_file', taskId: t.id, title: t.title, boardStatus: t.status,
+      fix: `Add "${t.title}" (${t.id}) to the progress file as a checkbox line, or delete it from the board if it is no longer planned.` });
+  const pv = Number(planVersion);
+  if (planVersion !== undefined && planVersion !== null && planVersion !== '' && Number.isFinite(pv) && p.plan && pv !== p.plan.version)
+    found.push({ type: 'plan_changed', boardPlanVersion: p.plan.version, fileLine: null,
+      title: `The board plan is version ${p.plan.version} but your notes are from version ${pv}.`,
+      fix: 'Read the plan with get_project, then bring the progress file and your tasks in line with it.' });
+  const mismatches = found.slice(0, 50);
+  return { ok: !found.length, mismatches, total: found.length, checked: { fileItems: items.length, boardTasks: tasks.length },
+    summary: found.length ? `${found.length} mismatch${found.length === 1 ? '' : 'es'} between the board and the progress file.` : 'The board and the progress file agree.' };
+}
+
 const notFound = (what) => [404, { error: `${what} not found` }];
 const ownerOnly = [403, { error: 'only the owner can do that' }];
 const gateRefusal = (t) => [403, { error: `"${t.title}" is an owner gate. Only the owner can claim, change, close or delete it. Move your work to review, post an update saying the gate is ready, and leave the gate to the owner.` }];
@@ -641,7 +713,7 @@ const routes = [
   ['POST', /^\/api\/projects$/, (m, b, { actor }) => {
     const p = { id: id('p'), name: String(b.name || 'New project'), goal: b.goal || '', folder: b.folder || '', status: 'active',
       priority: PRIORITIES.includes(b.priority) ? b.priority : 'med', createdBy: actor, createdAt: now(), updatedAt: now(),
-      milestones: [], lastAgentAt: actor === 'me' ? null : now(), deletedAt: null };
+      milestones: [], lastAgentAt: actor === 'me' ? null : now(), deletedAt: null, checkpointMode: 'hands-on' };
     const noDetail = detailRefusal(Array.isArray(b.tasks) ? b.tasks : [], actor); if (noDetail) return noDetail;
     db.projects.push(p);
     log(p.id, actor, `started the project "${p.name}"`);
@@ -673,8 +745,13 @@ const routes = [
     const no = locked(p, actor); if (no) return no;
     if (b.status !== undefined && !P_STATUSES.includes(b.status)) return [400, { error: 'unknown project status' }];
     if (b.priority !== undefined && !PRIORITIES.includes(b.priority)) return [400, { error: 'unknown priority' }];
-    for (const k of ['name', 'goal', 'folder', 'status', 'priority']) if (b[k] !== undefined && b[k] !== p[k]) {
+    if (b.checkpointMode !== undefined) {
+      if (actor !== 'me') return ownerOnly;
+      if (!GATE_MODES.includes(b.checkpointMode)) return [400, { error: 'checkpointMode must be yolo or hands-on' }];
+    }
+    for (const k of ['name', 'goal', 'folder', 'status', 'priority', 'checkpointMode']) if (b[k] !== undefined && b[k] !== p[k]) {
       if (k === 'status') log(p.id, actor, `set the project to ${b[k]}`);
+      if (k === 'checkpointMode') log(p.id, actor, b[k] === 'yolo' ? 'turned the checkpoint pause off (Yolo)' : 'turned the checkpoint pause on (Hands-On)');
       p[k] = b[k];
     }
     p.updatedAt = now();
@@ -827,6 +904,7 @@ const routes = [
     const no = locked(p, actor); if (no) return no;
     if (actor !== 'me' && t.ownerGate) return gateRefusal(t);
     if (actor !== 'me' && planBlocksWork(p)) return [409, { error: approvalHint(p).message }];
+    const held = checkpointBlock(p, actor); if (held) return held;
     if (t.claimedAt && t.agent && t.agent !== actor && t.status !== 'done' && Date.now() - new Date(t.claimedAt) < CLAIM_MS)
       return [409, { error: `"${t.title}" was claimed by ${t.agent} less than 2 hours ago. Pick another task.` }];
     t.agent = actor; t.claimedAt = now(); t.updatedAt = now();
@@ -874,6 +952,8 @@ const routes = [
     if (!p) return notFound('note');
     presence(p, actor);
     const no = locked(p, actor); if (no) return no;
+    // Only the owner can close a checkpoint, otherwise an agent could unblock itself.
+    if (n.kind === 'checkpoint' && actor !== 'me') return ownerOnly;
     if (b.status && !['open', 'folded', 'answered', 'withdrawn'].includes(b.status)) return [400, { error: 'unknown note status' }];
     if (b.response !== undefined) n.response = String(b.response);
     if (b.status) { n.status = b.status; n.resolvedAt = b.status === 'open' ? null : now(); }
@@ -883,6 +963,49 @@ const routes = [
     if (b.status === 'answered') log(n.projectId, actor, 'answered a question');
     touch(n.projectId);
     return [200, n];
+  }],
+  /* An agent stops at a clean stopping point. The owner answers with Carry on or Start a fresh session. Allowed on a paused project, like post_update. */
+  ['POST', /^\/api\/projects\/(\w+)\/checkpoints$/, (m, b, { actor }) => {
+    const p = liveProject(m[1]);
+    if (!p) return notFound('project');
+    presence(p, actor);
+    const cp = {};
+    for (const [from, to] of CP_FIELDS) cp[to] = String(b[from] === undefined ? b[to] || '' : b[from] || '').trim().slice(0, 3000);
+    if (!cp.whatWorks || !cp.whatsNext) return [400, { error: 'A checkpoint needs at least what_works and whats_next, in plain words.' }];
+    // A newer checkpoint replaces any older one still waiting.
+    for (const o of checkpointsOf(p)) if (o.status === 'open') { o.status = 'withdrawn'; o.resolvedAt = now(); o.response = 'Replaced by a newer checkpoint'; }
+    const n = { id: id('n'), projectId: p.id, kind: 'checkpoint', from: 'agent', actor, body: cp.whatWorks.slice(0, 300), checkpoint: cp,
+      status: 'open', response: '', answer: null, createdAt: now(), resolvedAt: null, seenAt: null, reminderAt: new Date(Date.now() + CHECKPOINT_MS).toISOString() };
+    db.notes.push(n);
+    log(p.id, actor, 'posted a checkpoint and stopped');
+    notify(`CoLoop: ${actor} reached a stopping point on "${p.name}". Choose Carry on or Start a fresh session.`);
+    touch(p.id);
+    return [201, checkpointView(n)];
+  }],
+  ['POST', /^\/api\/checkpoints\/(\w+)\/answer$/, (m, b, { actor }) => {
+    if (actor !== 'me') return ownerOnly;
+    const n = db.notes.find((x) => x.id === m[1] && x.kind === 'checkpoint');
+    const p = n && liveProject(n.projectId);
+    if (!p) return notFound('checkpoint');
+    const choice = CHECKPOINT_ANSWERS.find((c) => c.toLowerCase() === String(b.choice || '').trim().toLowerCase());
+    if (!choice) return [400, { error: `choice must be "${CHECKPOINT_ANSWERS[0]}" or "${CHECKPOINT_ANSWERS[1]}"` }];
+    if (n.status !== 'open') return [409, { error: 'this checkpoint is already answered' }];
+    const text = String(b.text || '').trim().slice(0, 2000);
+    n.status = 'answered'; n.resolvedAt = now(); n.seenAt = null;
+    n.answer = { choice, text, at: n.resolvedAt };
+    n.response = text ? `${choice}: ${text}` : choice;
+    log(p.id, actor, `answered the checkpoint: ${choice}`);
+    touch(p.id);
+    return [200, checkpointView(n)];
+  }],
+  /* Read-only: compare an agent's progress file with the board and list what disagrees. Nothing is changed. */
+  ['POST', /^\/api\/projects\/(\w+)\/drift$/, (m, b, { actor }) => {
+    const p = liveProject(m[1]);
+    if (!p) return notFound('project');
+    presence(p, actor);
+    const text = String(b.progress === undefined ? b.progress_text || '' : b.progress);
+    if (!text.trim()) return [400, { error: 'send the contents of your progress file as progress' }];
+    return [200, driftView(p, text.slice(0, 400000), b.plan_version)];
   }],
   ['POST', /^\/api\/projects\/(\w+)\/events$/, (m, b, { actor }) => {
     const p = liveProject(m[1]);

@@ -84,7 +84,7 @@ const json = (r) => { assert.ok(!r.isError, r.content[0].text); return JSON.pars
   ]);
   assert.ok(r[0].result.instructions.includes('claim_task'));
   const names = r[1].result.tools.map((x) => x.name);
-  assert.ok(names.includes('claim_task') && names.includes('add_milestone') && names.includes('submit_audit') && names.includes('set_plan') && names.length === 14);
+  assert.ok(names.includes('claim_task') && names.includes('add_milestone') && names.includes('submit_audit') && names.includes('set_plan') && names.includes('post_checkpoint') && names.includes('check_drift') && names.length === 16);
   assert.ok(JSON.parse(r[2].result.content[0].text).some((p) => p.folder === 'C:/x'));
 
   // ask_owner wait: answer it from here while the bridge polls.
@@ -321,6 +321,83 @@ const json = (r) => { assert.ok(!r.isError, r.content[0].text); return JSON.pars
   [, b] = await api('POST', `/api/projects/${rp}/tasks`, { tasks: [{ title: 'Waits', milestoneId: rm1, blockedBy: [rEarly] }] });
   [, b] = await api('GET', `/api/projects/${rp}`);
   assert.deepEqual(b.next.map((x) => x.title), ['Early', 'Late']); assert.equal(b.currentMilestoneId, rm1); assert.equal(b.latestCheckpoint, null);
+  // Checkpoints: an agent stops at a clean stopping point, new claims wait for the owner, and the owner answers Carry on or Start a fresh session.
+  [, b] = await api('POST', '/api/projects', { name: 'Checkpoint', folder: 'C:/cp', tasks: [{ title: 'Cp one' }, { title: 'Cp two' }, { title: 'Cp three' }] });
+  const cpp = b.project.id, [cpt1, cpt2, cpt3] = b.tasks.map((x) => x.id);
+  [s, b] = await api('POST', `/api/projects/${cpp}/checkpoints`, { actor: 'Smoke', what_works: 'Login works' }); assert.equal(s, 400, 'a checkpoint needs whats_next');
+  const cp = json(await tool('post_checkpoint', { project_id: cpp, what_works: 'Login works', how_checked: 'Ran the tests', not_done: 'Reset password', choices: 'Session length', whats_next: 'Build the dashboard' }));
+  assert.equal(cp.status, 'open'); assert.equal(cp.blocking, true); assert.equal(cp.whatWorks, 'Login works'); assert.equal(cp.howChecked, 'Ran the tests'); assert.equal(cp.notDone, 'Reset password'); assert.equal(cp.whatsNext, 'Build the dashboard');
+  [, b] = await api('GET', '/api/state'); const cpn = b.notes.find((x) => x.id === cp.id);
+  assert.equal(cpn.kind, 'checkpoint'); assert.equal(cpn.status, 'open'); assert.ok(cpn.reminderAt);
+  [s, b] = await api('POST', `/api/tasks/${cpt1}/claim`, { actor: 'Smoke' }); assert.equal(s, 409, 'an open checkpoint blocks claims'); assert.ok(b.error.includes('Carry on') && b.error.includes('Start a fresh session'));
+  assert.ok((await tool('claim_task', { task_id: cpt1 })).isError, 'the bridge claim is refused too');
+  [s] = await api('POST', `/api/tasks/${cpt1}/claim`, {}); assert.equal(s, 200, 'the owner is never blocked');
+  [s] = await api('PATCH', `/api/notes/${cp.id}`, { actor: 'Smoke', status: 'answered', response: 'self' }); assert.equal(s, 403, 'an agent cannot answer its own checkpoint');
+  [s] = await api('POST', `/api/checkpoints/${cp.id}/answer`, { actor: 'Smoke', choice: 'Carry on' }); assert.equal(s, 403, 'only the owner answers');
+  [s] = await api('POST', `/api/checkpoints/${cp.id}/answer`, { choice: 'Maybe' }); assert.equal(s, 400, 'unknown choice');
+  [s] = await api('PATCH', `/api/projects/${cpp}`, { actor: 'Smoke', checkpointMode: 'yolo' }); assert.equal(s, 403, 'an agent cannot turn the pause off');
+  [s] = await api('PATCH', `/api/projects/${cpp}`, { checkpointMode: 'sometimes' }); assert.equal(s, 400);
+  b = json(await tool('get_project', { project_id: cpp }));
+  assert.equal(b.latestCheckpoint.id, cp.id); assert.equal(b.latestCheckpoint.status, 'open'); assert.equal(b.latestCheckpoint.blocking, true); assert.equal(b.latestCheckpoint.whatsNext, 'Build the dashboard');
+  [s, b] = await api('POST', `/api/checkpoints/${cp.id}/answer`, { choice: 'carry on', text: 'Go ahead' }); assert.equal(s, 200); assert.equal(b.status, 'answered'); assert.equal(b.answer.choice, 'Carry on'); assert.equal(b.answer.text, 'Go ahead'); assert.equal(b.blocking, false);
+  [s] = await api('POST', `/api/checkpoints/${cp.id}/answer`, { choice: 'Carry on' }); assert.equal(s, 409, 'already answered');
+  [s] = await api('POST', `/api/tasks/${cpt2}/claim`, { actor: 'Smoke' }); assert.equal(s, 200, 'an answered checkpoint unblocks claims');
+  b = json(await tool('get_project', { project_id: cpp })); assert.equal(b.latestCheckpoint.status, 'answered'); assert.equal(b.latestCheckpoint.answer.choice, 'Carry on');
+  // Setting off (YOLO): the checkpoint still waits for the owner but does not hold claims.
+  [s, b] = await api('PATCH', `/api/projects/${cpp}`, { checkpointMode: 'yolo' }); assert.equal(s, 200); assert.equal(b.checkpointMode, 'yolo');
+  const cp2 = json(await tool('post_checkpoint', { project_id: cpp, what_works: 'Dashboard works', whats_next: 'Polish' }));
+  assert.equal(cp2.status, 'open');
+  [s] = await api('POST', `/api/tasks/${cpt3}/claim`, { actor: 'Smoke' }); assert.equal(s, 200, 'with the pause off an open checkpoint does not block');
+  // A newer checkpoint replaces an older open one, and a paused project still accepts one.
+  const cp3 = json(await tool('post_checkpoint', { project_id: cpp, what_works: 'Polished', whats_next: 'Ship' }));
+  [, b] = await api('GET', '/api/state'); assert.equal(b.notes.find((x) => x.id === cp2.id).status, 'withdrawn'); assert.equal(b.notes.filter((x) => x.projectId === cpp && x.kind === 'checkpoint' && x.status === 'open').length, 1);
+  await api('PATCH', `/api/projects/${cpp}`, { status: 'paused' });
+  assert.ok(!(await tool('post_checkpoint', { project_id: cpp, what_works: 'Paused ok', whats_next: 'Wait' })).isError, 'post_checkpoint works while paused');
+  b = json(await tool('get_project', { project_id: cpp })); assert.equal(b.latestCheckpoint.whatWorks, 'Paused ok'); assert.ok(cp3.id !== b.latestCheckpoint.id);
+  [s] = await api('POST', `/api/checkpoints/${b.latestCheckpoint.id}/answer`, { choice: 'Start a fresh session' }); assert.equal(s, 200, 'the other answer works too');
+  // After the time limit an open checkpoint stops blocking and shows as a reminder (a short limit on its own server).
+  const BX = 'http://localhost:4483';
+  server(4483, tmp(), { COLOOP_CHECKPOINT_MINUTES: '0.02' }); await up(BX);
+  [, b] = await call(BX, 'POST', '/api/projects', { name: 'Expiry', folder: 'C:/exp', tasks: [{ title: 'Expiry one' }] });
+  const ep = b.project.id, et = b.tasks[0].id;
+  [s, b] = await call(BX, 'POST', `/api/projects/${ep}/checkpoints`, { actor: 'Smoke', what_works: 'A', whats_next: 'B' }); assert.equal(s, 201); assert.equal(b.blocking, true);
+  [s] = await call(BX, 'POST', `/api/tasks/${et}/claim`, { actor: 'Smoke' }); assert.equal(s, 409, 'blocked inside the time limit');
+  await wait(1500);
+  [, b] = await call(BX, 'GET', `/api/projects/${ep}`); assert.equal(b.latestCheckpoint.status, 'open'); assert.equal(b.latestCheckpoint.blocking, false); assert.equal(b.latestCheckpoint.reminder, true);
+  [s] = await call(BX, 'POST', `/api/tasks/${et}/claim`, { actor: 'Smoke' }); assert.equal(s, 200, 'an old checkpoint no longer blocks');
+
+  // Drift check: the progress file against the board, read-only.
+  [, b] = await api('POST', '/api/projects', { name: 'Drift', folder: 'C:/drift', tasks: [{ title: 'Build the login page' }, { title: 'Add the settings screen' }, { title: 'Write the user guide' }, { title: 'Send the weekly digest' }] });
+  const dp2 = b.project.id, [dt1, dt2, dt3, dt4] = b.tasks.map((x) => x.id);
+  await api('PATCH', `/api/tasks/${dt1}`, { status: 'done' }); await api('PATCH', `/api/tasks/${dt2}`, { status: 'doing' });
+  const progress = ['# Progress', '- [ ] Build the login page', `- [x] ${dt2} Add the settings screen`, '- [x] Write the user guide', '- [ ] Invent a time machine', 'plain line, not a task'].join('\n');
+  const before = JSON.stringify((await api('GET', `/api/projects/${dp2}`))[1].tasks);
+  let dr = json(await tool('check_drift', { project_id: dp2, progress_text: progress }));
+  assert.equal(dr.ok, false); assert.equal(dr.checked.fileItems, 4);
+  const kinds = (t) => dr.mismatches.filter((x) => x.type === t);
+  assert.ok(kinds('ticked_mismatch').some((x) => x.taskId === dt1 && x.fileTicked === false && x.boardStatus === 'done'), 'board done, file open');
+  assert.ok(kinds('ticked_mismatch').some((x) => x.taskId === dt2 && x.fileTicked === true && x.boardStatus === 'doing'), 'file ticked, board still doing (matched by id)');
+  assert.ok(kinds('ticked_mismatch').some((x) => x.taskId === dt3 && x.fileTicked === true), 'file ticked, board todo (matched by title)');
+  assert.ok(kinds('missing_on_board').some((x) => x.title === 'Invent a time machine'), 'in the file but not on the board');
+  assert.ok(kinds('missing_in_progress_file').some((x) => x.taskId === dt4), 'on the board but not in the file');
+  assert.ok(dr.mismatches.every((x) => typeof x.fix === 'string' && x.fix.length > 10), 'every mismatch has a plain fix');
+  assert.equal(JSON.stringify((await api('GET', `/api/projects/${dp2}`))[1].tasks), before, 'check_drift changes nothing');
+  // A matching file is clean, review counts as ticked, and a plan from an older version is flagged.
+  await api('PATCH', `/api/tasks/${dt3}`, { status: 'review' }); await api('PATCH', `/api/tasks/${dt2}`, { status: 'done' });
+  await api('PATCH', `/api/tasks/${dt4}`, { status: 'done' });
+  const clean2 = ['- [x] Build the login page', '- [x] Add the settings screen', '- [x] Write the user guide', '* [X] Send the weekly digest'].join('\r\n');
+  dr = json(await tool('check_drift', { project_id: dp2, progress_text: clean2 })); assert.equal(dr.ok, true, JSON.stringify(dr.mismatches)); assert.equal(dr.total, 0);
+  [s, b] = await api('POST', `/api/projects/${dp2}/drift`, { progress: clean2, plan_version: 1 }); assert.equal(s, 200); assert.equal(b.ok, true, 'no plan, no plan_changed');
+  [s] = await api('PUT', `/api/projects/${dp2}/plan`, { overview: 'A small thing', architecture: 'One file', repoMap: 'src/' }); assert.equal(s, 200);
+  [, b] = await api('GET', `/api/projects/${dp2}`);
+  {
+    dr = json(await tool('check_drift', { project_id: dp2, progress_text: clean2, plan_version: b.project.plan.version + 1 }));
+    assert.ok(dr.mismatches.some((x) => x.type === 'plan_changed'), 'plan version drift is flagged');
+    dr = json(await tool('check_drift', { project_id: dp2, progress_text: clean2, plan_version: b.project.plan.version })); assert.equal(dr.ok, true);
+  }
+  [s] = await api('POST', `/api/projects/${dp2}/drift`, { progress: '   ' }); assert.equal(s, 400, 'empty text is refused');
+  [s] = await api('POST', '/api/projects/p_nope/drift', { progress: 'x' }); assert.equal(s, 404);
+
   // The auditor gets the plan, the repo map and per-task files.
   [, b] = await api('POST', '/api/audits', { projectId: pp, taskId: pt, auditor: 'Codex' });
   const pa = json(await tool('get_audit_request', { audit_id: b.id }));

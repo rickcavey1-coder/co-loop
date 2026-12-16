@@ -131,7 +131,7 @@ const tools = {
     run: ({ project_id, ...rest }) => api('POST', `/api/projects/${project_id}/milestones`, rest),
   },
   claim_task: {
-    description: 'Claim a task before working on it, so other agents leave it alone. Fails if another agent claimed it in the last 2 hours.',
+    description: 'Claim a task before working on it, so other agents leave it alone. Fails if another agent claimed it in the last 2 hours, or while the owner has a checkpoint waiting.',
     inputSchema: { type: 'object', properties: { task_id: { type: 'string' } }, required: ['task_id'] },
     run: (a) => api('POST', `/api/tasks/${a.task_id}/claim`, {}),
   },
@@ -187,11 +187,28 @@ const tools = {
       return a.wait ? waitForAnswer(a.project_id, n.id) : n;
     },
   },
+  post_checkpoint: {
+    description: 'Stop at a clean stopping point and hand the owner a short plain reflection. It appears under "Needs you" with two buttons: Carry on and Start a fresh session. Until the owner answers (up to 30 minutes), claim_task is refused on this project, unless the owner turned the checkpoint pause off for it. After posting, stop. Check get_project (latestCheckpoint) for the answer. Allowed on a paused project.',
+    inputSchema: { type: 'object', properties: { project_id: { type: 'string' },
+      what_works: { type: 'string', description: 'What now works, in plain words' },
+      how_checked: { type: 'string', description: 'How you checked it (tests, a run, a look at the screen)' },
+      not_done: { type: 'string', description: 'What is not done or not proven yet' },
+      choices: { type: 'string', description: 'Choices the owner may want to change' },
+      whats_next: { type: 'string', description: 'What comes next if the owner says carry on' } }, required: ['project_id', 'what_works', 'whats_next'] },
+    run: ({ project_id, ...rest }) => api('POST', `/api/projects/${project_id}/checkpoints`, rest),
+  },
+  check_drift: {
+    description: 'Compare your progress file (PROGRESS.md or similar) with the board. Send the whole text of the file as progress_text. It reads the checkbox lines (- [ ] and - [x]) and matches tasks by id (t_xxxxxx) or by title. It returns a list of mismatches (a task ticked in one but not the other, a task missing on either side, or the plan changed) with a suggested fix for each. It changes nothing: you fix the board or the file yourself. Pass plan_version if your notes record which plan version you last read.',
+    inputSchema: { type: 'object', properties: { project_id: { type: 'string' },
+      progress_text: { type: 'string', description: 'The full contents of the progress file' },
+      plan_version: { type: 'number', description: 'Optional: the plan version your notes were written against' } }, required: ['project_id', 'progress_text'] },
+    run: ({ project_id, progress_text, plan_version }) => api('POST', `/api/projects/${project_id}/drift`, { progress: progress_text, plan_version }),
+  },
 };
 
 const INSTRUCTIONS = `CoLoop is the owner's project board. Keep it current as you work:
 1. At the start, call list_projects. Use the project whose folder matches your working directory. If none matches, create_project with a task breakdown and folder set to your working directory.
-2. Call get_project before work and between tasks. Its next list, currentMilestoneId and latestCheckpoint tell a fresh session where to start. Act on open owner notes and directives first, then fold_note each one. If the project is paused or archived, stop and tell the user. Writes are refused then, except post_update and ask_owner.
+2. Call get_project before work and between tasks. Its next list, currentMilestoneId and latestCheckpoint tell a fresh session where to start. Act on open owner notes and directives first, then fold_note each one. If the project is paused or archived, stop and tell the user. Writes are refused then, except post_update, ask_owner and post_checkpoint.
 3. Call claim_task before you work on a task. If another agent holds it, pick another one.
 4. Move tasks with update_task (doing when you start, blocked with a note if stuck). While a task is in doing, keep its progress (0 to 100) up to date so the board's progress bar grows. When it is finished, move it to review with a short summary and links (files, commit, pull request): the owner then approves it or sends it back. Use done only when nothing needs checking.
 5. Post short plain-language updates with post_update, with task_id on long tasks so they do not look stale.
@@ -202,8 +219,8 @@ const INSTRUCTIONS = `CoLoop is the owner's project board. Keep it current as yo
 10. Owner gates (tasks titled "Gate:" or flagged owner_gate) belong to the owner: the board refuses agent claims, changes and deletes on them. Finish the work behind a gate, move your tasks to review, post an update saying the gate is ready, and leave the gate itself alone.
 11. If approval.taskDone is hands-on, finished tasks always go to review and the owner approves them, even if you send done. If it is yolo, you may move finished tasks straight to done.
 12. Project map (optional): if the Floorplan skill is available in your agent, run it once after set_plan so the project has a map, and refresh it after you finish a task. If the project folder has a floorplan/ folder, CoLoop imports its plan, questions and recent work by itself, so do not copy them in by hand. If Floorplan is not available, carry on without it: CoLoop draws a simple map from your repo map.
-12. Keep the board and the project's own progress file (PROGRESS.md or similar) in step. At the start of a session compare them and fix any drift before new work. Tick a task in both at the same moment. When the plan changes, update it with set_plan and edit the tasks to match.
-13. Clean stopping points: when a slice, stage or phase is finished and tested, above all after a long session, stop before starting the next one, even in an automatic mode. Finish the bookkeeping, then give the owner a short plain reflection: what now works, how it was checked, what is not done or not proven, choices they may want to change, and what comes next. Invite questions and tweaks, and recommend a fresh session. In an unattended session, post the reflection with post_update and stop. Do not do this mid-task or after small edits.
+12. Keep the board and the project's own progress file (PROGRESS.md or similar) in step. At the start of a session compare them and fix any drift before new work: call check_drift with the contents of the progress file and fix each mismatch it lists. Tick a task in both at the same moment. When the plan changes, update it with set_plan and edit the tasks to match.
+13. Clean stopping points: when a slice, stage or phase is finished and tested, above all after a long session, stop before starting the next one, even in an automatic mode. Finish the bookkeeping, then give the owner a short plain reflection: what now works, how it was checked, what is not done or not proven, choices they may want to change, and what comes next. Invite questions and tweaks, and recommend a fresh session. Post the same reflection to the board with post_checkpoint (what_works, how_checked, not_done, choices, whats_next). The owner answers Carry on or Start a fresh session. Until they do, claim_task is refused on the project (for up to 30 minutes, and never if the owner turned the checkpoint pause off), so stop and wait. Read the answer in get_project (latestCheckpoint). In an unattended session, post_checkpoint is how you leave the reflection, then stop. Do not do this mid-task or after small edits.
 14. When you hand work to a fresh session, put the project id, the milestone id and the next task ids in the handover, and tell the new session to start with list_projects and get_project.
 15. Every task needs a detail, and the board refuses a task without one. Write it for a non-technical owner: one to three short sentences saying what the task is and why it matters, in everyday words. Put file names, commit ids and code terms in files and links, never in the detail. Good: "Adds a simple login page so people can sign in with their email." Bad: "Refactor auth middleware, see a3f9c1e in src/auth.js." Write the review summary in the same plain style.`;
 

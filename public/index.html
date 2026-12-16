@@ -390,11 +390,12 @@ function presence(p){
 }
 const planPending = p => !!p.plan && p.plan.status==='draft' && ((S.settings||{}).approval||{}).planStart==='hands-on';
 function needsYou(){
-  const qs = S.notes.filter(n=>n.from==='agent' && n.status==='open' && inLive(n));
+  const qs = S.notes.filter(n=>n.from==='agent' && n.kind!=='checkpoint' && n.status==='open' && inLive(n));
+  const cp = S.notes.filter(n=>n.kind==='checkpoint' && n.status==='open' && inLive(n));
   const rv = S.tasks.filter(t=>(t.status==='review' || t.status==='blocked') && inLive(t));
   const st = S.tasks.filter(t=>isStale(t) && inLive(t));
   const pl = S.projects.filter(p=>p.status!=='archived' && planPending(p));
-  return {qs, rv, st, pl, count: qs.length+rv.length+st.length+pl.length};
+  return {qs, cp, rv, st, pl, count: qs.length+cp.length+rv.length+st.length+pl.length};
 }
 function route(){
   const h=location.hash.slice(1)||'/'; const m=h.match(/^\/p\/(\w+)/);
@@ -414,7 +415,7 @@ async function load(){
   if (S.settings && !S.settings.onboarded && !welcomeShown) openWelcome();
 }
 function browserNotify(n){
-  const items = [...n.pl.map(p=>['plan'+p.id+p.plan.version, `Plan to approve: ${p.name}`]), ...n.qs.map(q=>[q.id, `${q.actor} asks: ${q.body}`]), ...n.rv.map(t=>[t.id+t.status, `${t.status==='review'?'Ready for your check':'Blocked'}: ${t.title}`])];
+  const items = [...n.pl.map(p=>['plan'+p.id+p.plan.version, `Plan to approve: ${p.name}`]), ...n.qs.map(q=>[q.id, `${q.actor} asks: ${q.body}`]), ...n.cp.map(c=>[c.id, `${c.actor} stopped at a checkpoint: ${projName(c.projectId)}`]), ...n.rv.map(t=>[t.id+t.status, `${t.status==='review'?'Ready for your check':'Blocked'}: ${t.title}`])];
   if (seenNeeds && document.hidden && window.Notification && Notification.permission==='granted')
     items.filter(([k])=>!seenNeeds.has(k)).slice(0,3).forEach(([k,body])=>new Notification('CoLoop',{body,tag:k}));
   seenNeeds = new Set(items.map(x=>x[0]));
@@ -584,6 +585,31 @@ function checkItem(t){
     <div>${esc(t.title)}</div>${t.detail?`<div class="meta" style="white-space:pre-wrap">${esc(t.detail)}</div>`:''}${t.status==='review'?reviewInfo(t):''}
     <div class="row">${actions}<button class="btn ghost sm" onclick="location.hash='#/p/${t.projectId}'">Open project</button></div></div>`;
 }
+/* checkpoints: an agent stopped at a clean stopping point and waits for Carry on or Start a fresh session */
+const CP_ROWS = [['whatWorks','What works now'],['howChecked','How it was checked'],['notDone','Not done or not proven'],['choices','Choices you may want to change'],['whatsNext','What comes next']];
+const cpReminder = n => n.status==='open' && !!n.reminderAt && Date.now() > new Date(n.reminderAt);
+function cpFields(n){
+  const c = n.checkpoint || {};
+  return CP_ROWS.filter(([k])=>c[k]).map(([k,l])=>`<div><span class="meta">${l}</span><div class="bd">${esc(c[k])}</div></div>`).join('');
+}
+function cpStatus(n){
+  if (n.status==='answered') return `<span class="pill active">${esc((n.answer&&n.answer.choice)||'Answered')}</span>`;
+  if (n.status!=='open') return `<span class="pill">${esc(n.status)}</span>`;
+  if (cpReminder(n)) return '<span class="pill paused" title="Agents are no longer held back by this checkpoint">Reminder</span>';
+  const pr = proj(n.projectId);
+  return pr && pr.checkpointMode==='yolo' ? '<span class="pill q">Needs you</span>' : '<span class="pill q" title="New tasks are held until you answer">Agents paused</span>';
+}
+const cpButtons = id => `<div class="row"><button class="btn sand sm" onclick="answerCheckpoint('${id}','Carry on')">Carry on</button><button class="btn sm" onclick="answerCheckpoint('${id}','Start a fresh session')">Start a fresh session</button></div>`;
+function checkpointItem(n){
+  const rem = cpReminder(n);
+  return `<div class="item"><div class="row"><span class="pill">Checkpoint</span>${cpStatus(n)}<span class="meta">${esc(n.actor)} · <a href="#/p/${esc(n.projectId)}">${esc(projName(n.projectId))}</a> · ${fmt(n.createdAt)}</span></div>
+    ${rem?'<div class="meta">This has been waiting a while. The agent stopped here, and new tasks are no longer held back.</div>':''}
+    ${cpFields(n)}${cpButtons(n.id)}</div>`;
+}
+async function answerCheckpoint(id, choice){
+  const text = await ask(choice+'?',{input:true,ok:choice,placeholder:'Add a note for the agent (optional)'}); if (text===null) return;
+  if (await api('POST','/api/checkpoints/'+id+'/answer',{choice, text:text.trim()})) toast(choice==='Carry on'?'Sent: carry on':'Sent: start a fresh session');
+}
 function planItem(p){
   const full = p.plan.overview || '';
   const o = full.replace(/[#*`>|]/g,'').replace(/\s+/g,' ').trim().slice(0,240);
@@ -593,10 +619,11 @@ function planItem(p){
 }
 function renderNeeds(){
   $('#crumb').textContent = '00 / Needs you';
-  const {qs, rv, st, pl} = needsYou();
+  const {qs, cp, rv, st, pl} = needsYou();
   $('#view').innerHTML = `
     <h1>Needs <em>you.</em></h1>
-    <p class="sub">Questions from your agents, plans and finished work to approve, and tasks that have gone quiet.</p>
+    <p class="sub">Questions from your agents, checkpoints, plans and finished work to approve, and tasks that have gone quiet.</p>
+    ${cp.length?`<section class="card" style="margin-bottom:16px"><header><h3>Checkpoints</h3><span class="mono">${cp.length} WAITING</span></header>${cp.slice().reverse().map(checkpointItem).join('')}</section>`:''}
     <div class="grid2">
       <section class="card"><header><h3>Questions</h3><span class="mono">${qs.length} OPEN</span></header>
         ${qs.map(questionItem).join('')||'<div class="empty">No open questions.</div>'}
@@ -615,8 +642,8 @@ function renderDigest(){
     const mine = x => x.projectId===p.id, ts = tasksOf(p.id);
     const done = ts.filter(t=>t.status==='done' && within(t.statusAt,DAY)).map(t=>t.title);
     const blocked = ts.filter(t=>t.status==='blocked' && within(t.statusAt,DAY)).map(t=>t.title);
-    const needs = [...n.pl.filter(x=>x.id===p.id).map(()=>'Approve the plan'), ...n.qs.filter(mine).map(q=>'Answer: '+q.body), ...n.rv.filter(mine).map(t=>(t.status==='review'?'Check: ':'Unblock: ')+t.title), ...n.st.filter(mine).map(t=>'Gone quiet: '+t.title)];
-    const asked = S.notes.filter(q=>mine(q) && q.from==='agent' && within(q.createdAt,DAY)).map(q=>q.body+(q.status==='open'?'':' (answered)'));
+    const needs = [...n.pl.filter(x=>x.id===p.id).map(()=>'Approve the plan'), ...n.qs.filter(mine).map(q=>'Answer: '+q.body), ...n.cp.filter(mine).map(()=>'Answer the checkpoint: Carry on or Start a fresh session'), ...n.rv.filter(mine).map(t=>(t.status==='review'?'Check: ':'Unblock: ')+t.title), ...n.st.filter(mine).map(t=>'Gone quiet: '+t.title)];
+    const asked = S.notes.filter(q=>mine(q) && q.from==='agent' && q.kind!=='checkpoint' && within(q.createdAt,DAY)).map(q=>q.body+(q.status==='open'?'':' (answered)'));
     if (!done.length && !blocked.length && !needs.length && !asked.length) return '';
     return `<section class="card"><header><h3><a href="#/p/${p.id}">${esc(p.name)}</a></h3><span class="mono">${done.length} DONE</span></header>
       ${line('Done',done)}${line('Blocked',blocked)}${line('Needs you',needs)}${line('New questions',asked)}</section>`;
@@ -858,6 +885,7 @@ function renderProject(id){
     ${p.status==='paused'?'<div class="banner">Paused. Agents cannot change this project until you resume it. They can still post updates and ask questions.</div>':''}
     ${p.status==='archived'?'<div class="banner">Archived. Hidden from the overview, and agents cannot change it.</div>':''}
     <div class="prog"><div class="bar"><i style="width:${g.pct}%"></i></div><span class="meta">${g.d} of ${g.n} done · ${g.pct}%</span></div>
+    <div class="row" style="margin-bottom:14px"><b style="font-size:13px">Checkpoint pause</b>${cpModeControl(p)}<span class="meta">${p.checkpointMode==='yolo'?'A checkpoint only shows under Needs you. Agents keep going.':'When an agent posts a checkpoint, it cannot start new tasks until you answer (or 30 minutes pass).'}</span></div>
     ${projTab==='plan'?'':planBanner(p)}${tabsHtml(p)}
     ${projTab==='plan'?planTab(p):projTab==='roadmap'?roadmapTab(p):projTab==='map'?mapTab(p):`${filterBar('board', COLS)}
     <div class="row" style="margin-bottom:12px"><button class="btn sm" onclick="addMilestone('${id}')">+ Milestone</button><button class="btn sand sm" onclick="newTask('${id}')">+ Task</button>${hasMs?`<button class="btn sm" onclick="groupByMs=!groupByMs;redraw()">${groupByMs?'Show one board':'Group by milestone'}</button>`:''}</div>
@@ -879,6 +907,8 @@ function renderProject(id){
     </div>`}`;
 }
 function noteRow(n){
+  if (n.kind==='checkpoint') return `<div class="note isq"><div class="row"><span class="pill">checkpoint</span>${cpStatus(n)}<span class="meta" style="margin-left:auto">${esc(n.actor)} · ${ago(n.createdAt)}</span></div>
+    ${cpFields(n)}${n.answer?`<div class="resp"><span class="meta">You:</span> ${esc(n.response)}</div>`:''}${n.status==='open'?cpButtons(n.id):''}</div>`;
   const q = n.kind==='question';
   const st = n.status==='open' ? (q?'<span class="pill q">Needs answer</span>':'<span class="pill">Waiting for agent</span>') : `<span class="pill active">${esc(n.status)}</span>`;
   const receipts = [n.seenAt?`${q?'Answer seen':'Seen'} ${fmt(n.seenAt)}`:'', n.resolvedAt&&n.status!=='open'?`${n.status[0].toUpperCase()+n.status.slice(1)} ${fmt(n.resolvedAt)}`:''].filter(Boolean).join(' · ');
@@ -1073,6 +1103,11 @@ const GATES = {
 const gateControl = (key, cur, fn) => `<div class="kinds" role="group" aria-label="${esc(GATES[key].title)}">${[['yolo','YOLO Mode'],['hands-on','Hands-On Mode']].map(([v,l])=>`<button class="${cur===v?'on':''}" aria-pressed="${cur===v}" onclick="${fn}('${key}','${v}')">${l}</button>`).join('')}</div>`;
 const gateRows = (cur, fn) => ['planStart','taskDone'].map(k=>`<div class="item"><div class="row" style="justify-content:space-between"><b>${GATES[k].title}</b>${gateControl(k,cur[k],fn)}</div><div class="meta">${GATES[k][cur[k]==='yolo'?'yolo':'hands']}</div></div>`).join('');
 const approvalCard = () => `<section class="card"><header><h3>Approval gate</h3></header>${gateRows(S.settings.approval,'setGate')}</section>`;
+const cpModeControl = p => `<div class="kinds" role="group" aria-label="Checkpoint pause">${[['yolo','YOLO Mode'],['hands-on','Hands-On Mode']].map(([v,l])=>`<button class="${(p.checkpointMode||'hands-on')===v?'on':''}" aria-pressed="${(p.checkpointMode||'hands-on')===v}" onclick="setCheckpointMode('${p.id}','${v}')">${l}</button>`).join('')}</div>`;
+async function setCheckpointMode(id, v){
+  if (!await api('PATCH','/api/projects/'+id,{checkpointMode:v})) return;
+  toast(v==='yolo'?'Checkpoint pause is off for this project':'Checkpoint pause is on for this project');
+}
 async function setGate(key, v){
   if (!await api('POST','/api/settings',{approval:{[key]:v}})) return;
   S.settings.approval[key] = v; toast(`${GATES[key].title}: ${v==='yolo'?'YOLO Mode':'Hands-On Mode'}`); load();
