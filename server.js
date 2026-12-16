@@ -3,7 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { execFile } = require('child_process');
+const { execFile, spawn: spawnProc } = require('child_process');
 const VERSION = require('./package.json').version;
 const floorplan = require('./floorplan');
 
@@ -405,6 +405,26 @@ const FP_INSTALL = {
   claude: { name: 'Claude Code', cli: 'claude', steps: [['plugin', 'marketplace', 'add', 'haydenschmitty/floorplan'], ['plugin', 'install', 'floorplan@floorplan']] },
   codex: { name: 'Codex', cli: 'codex', steps: [['plugin', 'marketplace', 'add', 'haydenschmitty/floorplan'], ['plugin', 'add', 'floorplan@floorplan']] },
 };
+function liveMapState(dir) {
+  try {
+    const st = JSON.parse(fs.readFileSync(path.join(dir, '.cache', 'server.json'), 'utf8').replace(/^\uFEFF/, ''));
+    if (st && st.pid && st.url) { process.kill(st.pid, 0); return st; }
+  } catch { /* not running */ }
+  return null;
+}
+async function openLiveMap(p) {
+  const fp = floorplan.read(p.folder);
+  const script = fp && path.join(fp.dir, 'serve.mjs');
+  if (!script || !fs.existsSync(script)) return [404, { error: 'This project has no live map yet. Ask your agent to draw the floorplan first.' }];
+  let st = liveMapState(fp.dir);
+  if (!st) {
+    try { spawnProc(process.execPath, [script, '--no-open', '--idle-exit', '120'], { cwd: p.folder, stdio: 'ignore', detached: true, windowsHide: true }).unref(); }
+    catch (e) { return [500, { error: 'Could not start the map: ' + e.message }]; }
+    for (let i = 0; i < 30 && !st; i++) { await new Promise((r) => setTimeout(r, 200)); st = liveMapState(fp.dir); }
+  }
+  if (!st) return [504, { error: 'The map did not start in time. Try again in a moment.' }];
+  return [200, { url: st.url }];
+}
 async function installFloorplan(agent) {
   const f = FP_INSTALL[agent];
   if (!f) return [400, { error: 'pick claude or codex' }];
@@ -569,6 +589,13 @@ const routes = [
   ['POST', /^\/api\/floorplan\/install$/, (m, b, { actor }) => {
     if (actor !== 'me') return ownerOnly;
     return installFloorplan(String(b.agent || ''));
+  }],
+  /* Start Floorplan's own map server for a project (it is what makes Ask work) and hand back its address. */
+  ['POST', /^\/api\/projects\/(\w+)\/map\/open$/, async (m, b, { actor }) => {
+    if (actor !== 'me') return ownerOnly;
+    const p = liveProject(m[1]);
+    if (!p) return notFound('project');
+    return openLiveMap(p);
   }],
   ['GET', /^\/api\/projects\/(\w+)\/map$/, (m) => {
     const p = liveProject(m[1]);

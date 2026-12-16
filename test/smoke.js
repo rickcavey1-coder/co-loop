@@ -350,6 +350,13 @@ const json = (r) => { assert.ok(!r.isError, r.content[0].text); return JSON.pars
   fs.writeFileSync(path.join(fpDir, 'floorplan', 'index.html'), '<p>map</p>');
   const pg = await fetch(BASE + `/projects/${fpid}/map.html`); assert.equal(pg.status, 200); assert.match(pg.headers.get('content-security-policy'), /sandbox/);
 
+  // Open the live map: owner only, and it starts Floorplan's own server (a fake one here) and returns its address.
+  [s, b] = await api('POST', `/api/projects/${pid}/map/open`); assert.equal(s, 404, 'no floorplan, no live map');
+  [s, b] = await api('POST', `/api/projects/${fpid}/map/open`, {}, { 'x-coloop-actor': 'Claude Code' }); assert.equal(s, 403, 'agents cannot start the live map');
+  fs.writeFileSync(path.join(fpDir, 'floorplan', 'serve.mjs'), "import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';const h=path.dirname(fileURLToPath(import.meta.url));fs.mkdirSync(path.join(h,'.cache'),{recursive:true});fs.writeFileSync(path.join(h,'.cache','server.json'),JSON.stringify({pid:process.pid,url:'http://127.0.0.1:4999'}));setInterval(()=>{},1000);");
+  [s, b] = await api('POST', `/api/projects/${fpid}/map/open`); assert.equal(s, 200); assert.equal(b.url, 'http://127.0.0.1:4999');
+  try { process.kill(JSON.parse(fs.readFileSync(path.join(fpDir, 'floorplan', '.cache', 'server.json'), 'utf8')).pid); } catch { /* already gone */ }
+
   // Another host without a token is refused.
   const open = server(4481, tmp(), { COLOOP_HOST: '0.0.0.0' });
   assert.equal(await new Promise((res) => open.on('exit', res)), 1);
