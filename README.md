@@ -50,6 +50,17 @@ The bridge starts the board for you if it is not running. Other agents: open Set
 
 Tell each project's agent to use CoLoop by adding something like this to its instructions (CLAUDE.md, AGENTS.md): "This project is tracked on CoLoop (MCP server coloop). Call list_projects at session start, claim_task before working, update tasks as you go, and ask_owner for decisions only the owner can make."
 
+## Set up a project
+
+Connect a project folder to CoLoop in one step. Either way, CoLoop finds or starts the project for that folder and writes a short CoLoop section into the folder's CLAUDE.md (and AGENTS.md if it has one). Running it twice is safe: it only ever changes its own section.
+
+- **From the board:** open Settings, find "Add CoLoop to a project", type the folder path and press Add to project.
+- **From a terminal:** run `node mcp.js init "/path/to/your-project"` (leave the folder out to use the current one).
+
+Restart your agent afterwards so it loads CoLoop.
+
+CoLoop also ships a skill that teaches an agent the full routine (claiming tasks, progress, review, checkpoints). Copy the folder `skills/coloop-project` into your agent's skills directory (for Claude Code, `~/.claude/skills/`). The file is `skills/coloop-project/SKILL.md`.
+
 ## Optional: Floorplan project map
 
 [Floorplan](https://github.com/haydenschmitty/floorplan) draws a map of a project and asks questions before your agent builds. It only runs in Claude Code and Codex, and it is not required.

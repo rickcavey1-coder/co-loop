@@ -207,7 +207,7 @@ const tools = {
 };
 
 const INSTRUCTIONS = `CoLoop is the owner's project board. Keep it current as you work:
-1. At the start, call list_projects. Use the project whose folder matches your working directory. If none matches, create_project with a task breakdown and folder set to your working directory.
+1. At the start, call list_projects. Use the project whose folder matches your working directory. If none matches, create_project with a task breakdown and folder set to your working directory. To connect a project folder in one step, the owner can run node mcp.js init in it or press Add to project on the Settings page: it finds or starts the project and writes a short CoLoop section into the folder's CLAUDE.md. It is safe to run twice.
 2. Call get_project before work and between tasks. Its next list, currentMilestoneId and latestCheckpoint tell a fresh session where to start. Act on open owner notes and directives first, then fold_note each one. If the project is paused or archived, stop and tell the user. Writes are refused then, except post_update, ask_owner and post_checkpoint.
 3. Call claim_task before you work on a task. If another agent holds it, pick another one.
 4. Move tasks with update_task (doing when you start, blocked with a note if stuck). While a task is in doing, keep its progress (0 to 100) up to date so the board's progress bar grows. When it is finished, move it to review with a short summary and links (files, commit, pull request): the owner then approves it or sends it back. Use done only when nothing needs checking.
@@ -256,14 +256,48 @@ async function handle(msg) {
   return fail(id, -32601, 'Method not found');
 }
 
-let buf = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', (c) => {
-  buf += c;
-  let i;
-  while ((i = buf.indexOf('\n')) >= 0) {
-    const line = buf.slice(0, i).trim();
-    buf = buf.slice(i + 1);
-    if (line) { try { handle(JSON.parse(line)); } catch { /* ignore bad line */ } }
+// node mcp.js init [folder]: connect a project folder to CoLoop in one step, then exit. Normal MCP use is unchanged.
+async function init(arg) {
+  const fs = require('fs');
+  const path = require('path');
+  const { setupFolder, findProjectByFolder, summarize } = require('./setup');
+  const folder = path.resolve(arg || process.cwd());
+  let isDir = false;
+  try { isDir = fs.statSync(folder).isDirectory(); } catch { /* missing */ }
+  if (!isDir) { console.error(`That folder does not exist: ${folder}`); return 1; }
+  let p, created = false;
+  try {
+    const s = await api('GET', '/api/state');
+    p = findProjectByFolder(s.projects, folder);
+    if (!p) {
+      p = (await api('POST', '/api/projects', { name: path.basename(folder) || folder, goal: 'Tracked on CoLoop.', folder })).project;
+      created = true;
+    }
+  } catch (e) {
+    const down = e.message === 'fetch failed' || e.cause?.code === 'ECONNREFUSED';
+    console.error(down ? `CoLoop is not reachable at ${BASE}. Start it with node server.js in the co-loop folder, then try again.` : `CoLoop error: ${e.message}`);
+    return 1;
   }
-});
+  const r = setupFolder(folder, { projectId: p.id, projectName: p.name });
+  if (!r.ok) { console.error(r.error); return 1; }
+  console.log(summarize(r.files));
+  console.log(`Project: ${p.name} (${p.id}), ${created ? 'just started on the board' : 'already on the board'}.`);
+  console.log('If your agent was already open in this folder, restart your agent so it loads CoLoop. If it is not connected to CoLoop yet, open Settings on the board.');
+  return 0;
+}
+
+if (process.argv[2] === 'init') {
+  init(process.argv[3]).then((code) => process.exit(code), (e) => { console.error(`CoLoop error: ${e.message}`); process.exit(1); });
+} else {
+  let buf = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (c) => {
+    buf += c;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (line) { try { handle(JSON.parse(line)); } catch { /* ignore bad line */ } }
+    }
+  });
+}

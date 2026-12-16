@@ -733,6 +733,31 @@ function boardCard(){
     <div class="item"><div>Paste this into a project's CLAUDE.md or AGENTS.md so its agents keep the board current.</div><code class="cmd block" onclick="copy(SNIPPET)" title="Click to copy">${esc(SNIPPET)}</code><div class="row"><button class="btn sm" onclick="copy(SNIPPET)">Copy</button></div></div>
   </section>`;
 }
+let setupFolderVal = '', setupMsg = '';
+const setupCmd = f => `node mcp.js init "${f.trim() || '<folder>'}"`;
+function setupCard(){
+  return `<section class="card"><header><h3>Add CoLoop to a project</h3></header>
+    <form class="item" onsubmit="event.preventDefault();addToProject()" style="display:flex;flex-direction:column;gap:10px">
+      <label for="setup_folder">Project folder</label>
+      <input class="in" id="setup_folder" name="folder" type="text" value="${esc(setupFolderVal)}" placeholder="C:\\Users\\you\\my-project" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" aria-describedby="setup_note" oninput="setupFolderVal=this.value;$('#setup_cmd').textContent=setupCmd(this.value)">
+      <div class="meta" id="setup_note">Writes a short CoLoop section into that folder's CLAUDE.md, so its agents keep the board current. It also updates AGENTS.md if the folder has one. If the folder is not on the board yet, it is added. Running it twice is safe.</div>
+      <div class="row"><button type="submit" class="btn sand sm" id="setup_btn">Add to project</button></div>
+      <div id="setup_out" role="status">${setupMsg}</div>
+    </form>
+    <div class="item"><div class="meta">Or run this from the co-loop folder:</div><code class="cmd" id="setup_cmd" onclick="copy(this.textContent)" title="Click to copy">${esc(setupCmd(setupFolderVal))}</code></div>
+  </section>`;
+}
+async function addToProject(){
+  const b = $('#setup_btn');
+  if (!setupFolderVal.trim()){ toast('Type the full path of the project folder first.'); $('#setup_folder').focus(); return; }
+  b.disabled = true; b.textContent = 'Adding...';
+  const r = await api('POST','/api/setup',{folder:setupFolderVal.trim()});
+  const el = $('#setup_btn'); if (el){ el.disabled = false; el.textContent = 'Add to project'; }
+  if (!r) return;
+  setupMsg = `<div>${esc(r.message)}</div><div class="meta">Project: ${esc(r.projectName)} (${esc(r.projectId)}), ${r.created?'just added to the board':'already on the board'}. If your agent is already open in that folder, restart it so it loads CoLoop.</div>`;
+  const o = $('#setup_out'); if (o) o.innerHTML = setupMsg;
+  toast(r.message); load();
+}
 function floorplanCard(){
   const fp = info.floorplan||{};
   return `<section class="card"><header><h3>Project map (optional)</h3></header><div class="item"><div>Floorplan draws a live map of each project and asks you questions before your agent builds. Adding it installs one plugin. Nothing changes in your project files.</div><div class="row" style="margin-top:10px">${(fp.installable||[]).map(a=>`<button class="btn sm sand" id="fp_${a}" onclick="installFloorplan('${a}')">Add to ${a==='claude'?'Claude Code':'Codex'}</button>`).join('')}<span class="meta">${fp.claude?'Already added to Claude Code.':''}</span></div></div></section>`;
@@ -746,6 +771,7 @@ function renderSettings(){
     <div class="stack">
       ${approvalCard()}
       ${agentsCard()}
+      ${setupCard()}
       ${startupCard()}
       ${floorplanCard()}
       <section class="card"><header><h3>Backups</h3></header>

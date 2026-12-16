@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { execFile, spawn: spawnProc } = require('child_process');
 const VERSION = require('./package.json').version;
 const floorplan = require('./floorplan');
+const setup = require('./setup');
 
 const PORT = process.env.COLOOP_PORT || 4477;
 const HOST = process.env.COLOOP_HOST || '127.0.0.1';
@@ -661,6 +662,17 @@ function driftView(p, text, planVersion) {
     summary: found.length ? `${found.length} mismatch${found.length === 1 ? '' : 'es'} between the board and the progress file.` : 'The board and the progress file agree.' };
 }
 
+// One place that starts a project, for the board's POST /api/projects and for setup.
+function startProject(b, actor) {
+  const p = { id: id('p'), name: String(b.name || 'New project'), goal: b.goal || '', folder: b.folder || '', status: 'active',
+    priority: PRIORITIES.includes(b.priority) ? b.priority : 'med', createdBy: actor, createdAt: now(), updatedAt: now(),
+    milestones: [], lastAgentAt: actor === 'me' ? null : now(), deletedAt: null, checkpointMode: 'hands-on' };
+  db.projects.push(p);
+  log(p.id, actor, `started the project "${p.name}"`);
+  (b.tasks || []).forEach((t) => addTask(p.id, { ...t, milestoneId: null, blockedBy: [] }, actor));
+  if ((b.tasks || []).length) log(p.id, actor, `broke it into ${b.tasks.length} tasks`);
+  return p;
+}
 const notFound = (what) => [404, { error: `${what} not found` }];
 const ownerOnly = [403, { error: 'only the owner can do that' }];
 const gateRefusal = (t) => [403, { error: `"${t.title}" is an owner gate. Only the owner can claim, change, close or delete it. Move your work to review, post an update saying the gate is ready, and leave the gate to the owner.` }];
@@ -711,15 +723,27 @@ const routes = [
     return startAuditRun(a);
   }],
   ['POST', /^\/api\/projects$/, (m, b, { actor }) => {
-    const p = { id: id('p'), name: String(b.name || 'New project'), goal: b.goal || '', folder: b.folder || '', status: 'active',
-      priority: PRIORITIES.includes(b.priority) ? b.priority : 'med', createdBy: actor, createdAt: now(), updatedAt: now(),
-      milestones: [], lastAgentAt: actor === 'me' ? null : now(), deletedAt: null, checkpointMode: 'hands-on' };
     const noDetail = detailRefusal(Array.isArray(b.tasks) ? b.tasks : [], actor); if (noDetail) return noDetail;
-    db.projects.push(p);
-    log(p.id, actor, `started the project "${p.name}"`);
-    (b.tasks || []).forEach((t) => addTask(p.id, { ...t, milestoneId: null, blockedBy: [] }, actor));
-    if ((b.tasks || []).length) log(p.id, actor, `broke it into ${b.tasks.length} tasks`);
-    return [201, projectView(p)];
+    return [201, projectView(startProject(b, actor))];
+  }],
+  /* One-step setup from the Settings page: find or start the project for a folder, then write the CoLoop section into its CLAUDE.md. */
+  ['POST', /^\/api\/setup$/, (m, b, { actor }) => {
+    if (actor !== 'me') return ownerOnly;
+    const raw = String(b.folder || '').trim();
+    if (!raw) return [400, { error: 'Type the full path of the project folder first.' }];
+    if (!path.isAbsolute(raw)) return [400, { error: 'Use the full path of the folder, for example C:\\Users\\you\\my-project.' }];
+    const folder = path.resolve(raw);
+    let isDir = false;
+    try { isDir = fs.statSync(folder).isDirectory(); } catch { /* missing */ }
+    if (!isDir) return [400, { error: `That folder does not exist: ${raw}` }];
+    let p = b.projectId ? liveProject(String(b.projectId)) : setup.findProjectByFolder(db.projects, folder);
+    if (b.projectId && !p) return notFound('project');
+    const created = !p;
+    if (!p) p = startProject({ name: path.basename(folder) || folder, goal: 'Tracked on CoLoop.', folder }, actor);
+    const r = setup.setupFolder(folder, { projectId: p.id, projectName: p.name });
+    if (!r.ok) return [400, { error: r.error }];
+    if (r.files.some((f) => f.result !== 'unchanged')) log(p.id, actor, 'added the CoLoop section to ' + r.files.map((f) => f.file).join(' and '));
+    return [200, { ok: true, projectId: p.id, projectName: p.name, created, files: r.files, message: setup.summarize(r.files) }];
   }],
   ['GET', /^\/api\/projects\/(\w+)$/, (m, b, { actor, query }) => {
     const p = liveProject(m[1]);

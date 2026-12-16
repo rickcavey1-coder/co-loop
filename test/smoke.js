@@ -85,6 +85,7 @@ const json = (r) => { assert.ok(!r.isError, r.content[0].text); return JSON.pars
   assert.ok(r[0].result.instructions.includes('claim_task'));
   const names = r[1].result.tools.map((x) => x.name);
   assert.ok(names.includes('claim_task') && names.includes('add_milestone') && names.includes('submit_audit') && names.includes('set_plan') && names.includes('post_checkpoint') && names.includes('check_drift') && names.length === 16);
+  assert.ok(r[0].result.instructions.includes('node mcp.js init'));
   assert.ok(JSON.parse(r[2].result.content[0].text).some((p) => p.folder === 'C:/x'));
 
   // ask_owner wait: answer it from here while the bridge polls.
@@ -451,6 +452,71 @@ const json = (r) => { assert.ok(!r.isError, r.content[0].text); return JSON.pars
   fs.writeFileSync(path.join(fpDir, 'floorplan', 'serve.mjs'), "import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';const h=path.dirname(fileURLToPath(import.meta.url));fs.mkdirSync(path.join(h,'.cache'),{recursive:true});fs.writeFileSync(path.join(h,'.cache','server.json'),JSON.stringify({pid:process.pid,url:'http://127.0.0.1:4999'}));setInterval(()=>{},1000);");
   [s, b] = await api('POST', `/api/projects/${fpid}/map/open`); assert.equal(s, 200); assert.equal(b.url, 'http://127.0.0.1:4999');
   try { process.kill(JSON.parse(fs.readFileSync(path.join(fpDir, 'floorplan', '.cache', 'server.json'), 'utf8')).pid); } catch { /* already gone */ }
+
+  // One-step project setup: setupFolder, the Settings route and `node mcp.js init`. Only temp folders are written.
+  const setup = require('../setup');
+  const BLOCK = (id, name) => `<!-- coloop:start -->\n## CoLoop\nThis project is tracked on CoLoop (MCP server "coloop"). Follow the CoLoop instructions from the MCP server: call list_projects and get_project at the start of every session, and keep the board and PROGRESS.md in step.\nProject id \`${id}\`, named "${name}".\n<!-- coloop:end -->\n`;
+  const sf = tmp();
+  let sr = setup.setupFolder(sf, { projectId: 'p_abc', projectName: 'Demo' });
+  assert.ok(sr.ok); assert.deepEqual(sr.files, [{ file: 'CLAUDE.md', result: 'created' }]);
+  assert.equal(fs.readFileSync(path.join(sf, 'CLAUDE.md'), 'utf8'), BLOCK('p_abc', 'Demo'), 'exact block text');
+  assert.equal(fs.existsSync(path.join(sf, 'AGENTS.md')), false, 'AGENTS.md is only touched when it exists');
+  sr = setup.setupFolder(sf, { projectId: 'p_abc', projectName: 'Demo' });
+  assert.deepEqual(sr.files, [{ file: 'CLAUDE.md', result: 'unchanged' }]); assert.match(setup.summarize(sr.files), /^Already set up/);
+  // Existing text is kept, the block is appended once, a rename replaces only the block, and CRLF files stay CRLF.
+  const mine = tmp(); fs.writeFileSync(path.join(mine, 'CLAUDE.md'), '# Mine\r\nkeep me\r\n'); fs.writeFileSync(path.join(mine, 'AGENTS.md'), 'agents rules');
+  sr = setup.setupFolder(mine, { projectId: 'p_1', projectName: 'One' });
+  assert.deepEqual(sr.files, [{ file: 'CLAUDE.md', result: 'updated' }, { file: 'AGENTS.md', result: 'updated' }]);
+  fs.appendFileSync(path.join(mine, 'CLAUDE.md'), 'after the block\r\n');
+  sr = setup.setupFolder(mine, { projectId: 'p_1', projectName: 'Renamed' });
+  assert.deepEqual(sr.files.map((f) => f.result), ['updated', 'updated']);
+  sr = setup.setupFolder(mine, { projectId: 'p_1', projectName: 'Renamed' });
+  assert.deepEqual(sr.files.map((f) => f.result), ['unchanged', 'unchanged']);
+  const txt = fs.readFileSync(path.join(mine, 'CLAUDE.md'), 'utf8');
+  assert.ok(txt.startsWith('# Mine\r\nkeep me\r\n') && txt.endsWith('after the block\r\n'), 'text outside the markers is untouched');
+  assert.equal(txt.split('coloop:start').length, 2, 'never duplicated'); assert.ok(txt.includes('named "Renamed"') && !txt.includes('named "One"'));
+  assert.ok(!/[^\r]\n/.test(txt), 'line endings kept');
+  assert.ok(fs.readFileSync(path.join(mine, 'AGENTS.md'), 'utf8').startsWith('agents rules'));
+  assert.equal(setup.setupFolder(path.join(sf, 'nope')).ok, false); assert.match(setup.setupFolder(path.join(sf, 'nope')).error, /does not exist/);
+  assert.equal(setup.setupFolder(path.join(sf, 'CLAUDE.md')).ok, false, 'a file is not a folder');
+  const broken = tmp(); fs.writeFileSync(path.join(broken, 'CLAUDE.md'), 'x\n<!-- coloop:start -->\nhalf');
+  assert.equal(setup.setupFolder(broken, { projectId: 'p_1' }).ok, false); assert.ok(fs.readFileSync(path.join(broken, 'CLAUDE.md'), 'utf8').endsWith('half'), 'a broken file is left alone');
+
+  // POST /api/setup: owner only, starts the project when none matches, reuses it after.
+  const web = tmp();
+  [s, b] = await api('POST', '/api/setup', { folder: web }, { 'x-coloop-actor': 'Claude Code' }); assert.equal(s, 403, 'agents cannot run setup');
+  [s, b] = await api('POST', '/api/setup', { folder: '' }); assert.equal(s, 400);
+  [s, b] = await api('POST', '/api/setup', { folder: 'relative/path' }); assert.equal(s, 400);
+  [s, b] = await api('POST', '/api/setup', { folder: path.join(web, 'missing') }); assert.equal(s, 400); assert.match(b.error, /does not exist/);
+  const nBefore = (await api('GET', '/api/state'))[1].projects.length;
+  [s, b] = await api('POST', '/api/setup', { folder: web }); assert.equal(s, 200); assert.equal(b.ok, true); assert.equal(b.created, true);
+  assert.equal(b.projectName, path.basename(web)); assert.deepEqual(b.files, [{ file: 'CLAUDE.md', result: 'created' }]); assert.match(b.message, /Created CLAUDE\.md/);
+  assert.ok(fs.readFileSync(path.join(web, 'CLAUDE.md'), 'utf8').includes(`Project id \`${b.projectId}\``));
+  const webId = b.projectId;
+  [, b] = await api('GET', '/api/state'); assert.equal(b.projects.length, nBefore + 1); assert.equal(b.projects.find((p) => p.id === webId).folder, path.resolve(web));
+  [s, b] = await api('POST', '/api/setup', { folder: web.toUpperCase() === web ? web.toLowerCase() : web + path.sep });
+  assert.equal(s, process.platform === 'win32' ? 200 : 400);
+  [s, b] = await api('POST', '/api/setup', { folder: web }); assert.equal(s, 200); assert.equal(b.created, false); assert.equal(b.projectId, webId, 'reuses the project');
+  assert.deepEqual(b.files, [{ file: 'CLAUDE.md', result: 'unchanged' }]); assert.match(b.message, /^Already set up/);
+  [, b] = await api('GET', '/api/state'); assert.equal(b.projects.length, nBefore + 1, 'no duplicate project');
+  [s, b] = await api('POST', '/api/setup', { folder: web, projectId: 'p_nope' }); assert.equal(s, 404);
+
+  // node mcp.js init: against this test board only, never the real one.
+  const initRun = (args) => new Promise((res) => {
+    const c = spawn(process.execPath, [path.join(root, 'mcp.js'), 'init', ...args], { env: { ...clean, COLOOP_URL: BASE, COLOOP_AGENT: 'Smoke' } });
+    let out = '', err = ''; c.stdout.on('data', (d) => (out += d)); c.stderr.on('data', (d) => (err += d)); c.on('close', (code) => res({ code, out, err }));
+  });
+  const cli = tmp(); fs.writeFileSync(path.join(cli, 'AGENTS.md'), '# agents\n');
+  let ir = await initRun([cli]);
+  assert.equal(ir.code, 0, ir.err); assert.match(ir.out, /Created CLAUDE\.md/); assert.match(ir.out, /Updated AGENTS\.md/); assert.match(ir.out, /just started on the board/); assert.match(ir.out, /restart your agent/i);
+  const cliId = ir.out.match(/\((p_\w+)\)/)[1];
+  assert.ok(fs.readFileSync(path.join(cli, 'CLAUDE.md'), 'utf8').includes(cliId));
+  [, b] = await api('GET', '/api/state'); assert.equal(b.projects.find((p) => p.id === cliId).folder, path.resolve(cli));
+  ir = await initRun([cli]);
+  assert.equal(ir.code, 0, ir.err); assert.match(ir.out, /^Already set up/); assert.match(ir.out, /already on the board/); assert.ok(ir.out.includes(cliId));
+  [, b] = await api('GET', '/api/state'); assert.equal(b.projects.filter((p) => p.folder === path.resolve(cli)).length, 1, 'init twice makes one project');
+  ir = await initRun([path.join(cli, 'gone')]);
+  assert.equal(ir.code, 1); assert.match(ir.err, /does not exist/); assert.ok(!/\n\s+at /.test(ir.err), 'no stack trace');
 
   // Another host without a token is refused.
   const open = server(4481, tmp(), { COLOOP_HOST: '0.0.0.0' });
