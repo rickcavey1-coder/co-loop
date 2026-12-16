@@ -177,10 +177,13 @@ const tools = {
     run: ({ audit_id, ...rest }) => api('POST', `/api/audits/${audit_id}/submit`, rest),
   },
   ask_owner: {
-    description: 'Ask the owner a question. It appears under "Needs you" on the dashboard. Set wait to true when you cannot continue without the answer: the call then waits up to about 10 minutes and returns it. Otherwise check get_project later.',
-    inputSchema: { type: 'object', properties: { project_id: { type: 'string' }, question: { type: 'string' }, wait: { type: 'boolean' } }, required: ['project_id', 'question'] },
+    description: 'Ask the owner a question. It appears under "Needs you" on the dashboard. Give two or three options in plain sentences and mark your recommendation, so the owner can pick instead of typing (they can still write their own answer). One decision per question. Set wait to true when you cannot continue without the answer: the call then waits up to about 10 minutes and returns it. Otherwise check get_project later.',
+    inputSchema: { type: 'object', properties: { project_id: { type: 'string' }, question: { type: 'string', description: 'One or two plain lines: what happens today and what is being decided' },
+      options: { type: 'array', maxItems: 4, description: 'Two or three answers the owner can pick. Never include Decide later, the board adds it.', items: { type: 'object', properties: { label: { type: 'string', description: 'A plain sentence saying what would happen' }, detail: { type: 'string', description: 'Optional: one short line on the trade-off' } }, required: ['label'] } },
+      recommended: { type: 'string', description: 'The label of the option you recommend. Shown as a tag, never preselected.' },
+      if_later: { type: 'string', description: 'What waiting would hold up, shown beside Decide later' }, wait: { type: 'boolean' } }, required: ['project_id', 'question'] },
     run: async (a) => {
-      const n = await api('POST', `/api/projects/${a.project_id}/notes`, { kind: 'question', from: 'agent', body: a.question });
+      const n = await api('POST', `/api/projects/${a.project_id}/notes`, { kind: 'question', from: 'agent', body: a.question, options: a.options, recommended: a.recommended, if_later: a.if_later });
       return a.wait ? waitForAnswer(a.project_id, n.id) : n;
     },
   },
@@ -192,7 +195,7 @@ const INSTRUCTIONS = `CoLoop is the owner's project board. Keep it current as yo
 3. Call claim_task before you work on a task. If another agent holds it, pick another one.
 4. Move tasks with update_task (doing when you start, blocked with a note if stuck). While a task is in doing, keep its progress (0 to 100) up to date so the board's progress bar grows. When it is finished, move it to review with a short summary and links (files, commit, pull request): the owner then approves it or sends it back. Use done only when nothing needs checking.
 5. Post short plain-language updates with post_update, with task_id on long tasks so they do not look stale.
-6. Use ask_owner for decisions only the owner can make. Add wait: true if you cannot continue without the answer.
+6. Use ask_owner for decisions only the owner can make. Add wait: true if you cannot continue without the answer. Whenever you can, give options (two or three plain sentences, your recommendation marked) so the owner picks instead of typing.
 7. Use add_milestone and milestone_id to group larger work, and blocked_by when one task waits on another.
 8. Audits: if the owner asks you to audit something ("Audit CoLoop request a_xxx"), call get_audit_request, inspect the folder it names yourself (read the code, run the tests), then call submit_audit with a verdict, findings with file and line, and what you checked. Do not change the project's files while auditing. The audit request includes the project plan: use it and each task's files as a map of where to look, then verify against the real code. A plan that does not match the code is a finding.
 9. Plan: get_project shows the plan and an approval field. If the project has no plan, write one first with set_plan (short and plain: overview, architecture, repo map), then add milestones and tasks to match. If a plan exists, read it and update it with set_plan when the design changes. Do not rewrite it from scratch. If approval.canBuild is false the owner has not approved the plan yet: do not claim or start tasks, tell the user, and use set_plan or ask_owner with wait: true to wait. Set files on tasks (the repo files they touch) so audits can start there.

@@ -84,6 +84,13 @@ h1 em{font-style:normal;color:var(--sand)}
 .mapwrap iframe{display:block;width:100%;height:70vh;border:0;background:#fff}
 .mapwrap:fullscreen{border-radius:0}
 .mapwrap:fullscreen iframe{height:100vh}
+.opts{display:grid;gap:8px;margin:10px 0}
+.opt{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:10px;cursor:pointer}
+.opt:hover{border-color:rgba(255,255,255,.3)}
+.opt:has(input:checked){border-color:var(--orange);background:rgba(255,106,43,.08)}
+.opt input{margin-top:3px;accent-color:var(--orange)}
+.opt .meta{display:block;margin-top:2px}
+.pill.rec{color:var(--orange);border-color:rgba(255,106,43,.4)}
 .pill.call{color:var(--orange);border-color:rgba(255,106,43,.4);font-weight:600}
 .pill.stale,.pill.blocked{color:var(--red);border-color:rgba(224,104,90,.5)}
 .pill.low{color:var(--dim)}
@@ -540,11 +547,33 @@ function reviewInfo(t){
   return `<div class="reviewinfo">${t.summary?`<div class="sum">${esc(t.summary)}</div>`:''}${(t.links||[]).map(l=>`<div>${link(l)}</div>`).join('')}</div>`;
 }
 const reviewButtons = id => `<button class="btn sand sm" onclick="event.stopPropagation();approve('${id}')">Approve</button><button class="btn sm" onclick="event.stopPropagation();sendBack('${id}')" title="Send back to the agent with a note">Back</button>`;
+/* answer box: pick an option (nothing is preselected), optionally add words, or just type */
+/* older questions wrote their choices as a numbered list in the text: turn those into options too */
+function shapeQ(q){
+  if (q.options && q.options.length) return { body:q.body, options:q.options, recommended:q.recommended, ifLater:q.ifLater };
+  const lines = String(q.body||'').split('\n'), head = [], options = []; let rec = '', recNote = '', later = '', recN = 0;
+  for (const ln of lines) {
+    const m = ln.match(/^\s*(\d+)\.\s+(.+)$/), r = ln.match(/^\s*I recommend option (\d+)\s*(.*)$/i);
+    if (m) { const t = m[2].trim(); const d = t.match(/^Decide later\.?\s*(.*)$/i); if (d) later = d[1]; else options.push({ label:t, detail:'' }); }
+    else if (r) { recN = +r[1]; recNote = r[2].replace(/^[\s,.]+|[\s.]+$/g,''); }
+    else if (!options.length) head.push(ln);
+  }
+  if (options.length < 2) return { body:q.body, options:[], recommended:'', ifLater:'' };
+  const hit = options[recN-1]; if (hit) { rec = hit.label; if (recNote) hit.detail = 'Suggested: ' + recNote; }
+  return { body: head.join('\n').trim(), options, recommended: rec, ifLater: later };
+}
+function answerBox(q){
+  const o = shapeQ(q).options, S = shapeQ(q); q = Object.assign({}, q, { recommended:S.recommended, ifLater:S.ifLater });
+  const pick = o.length ? `<div class="opts">${o.map((x,i)=>`<label class="opt"><input type="radio" name="o_${q.id}" value="${esc(x.label)}">
+      <span><b>${esc(x.label)}</b>${q.recommended===x.label?' <span class="pill rec">Recommended</span>':''}${x.detail?`<span class="meta">${esc(x.detail)}</span>`:''}</span></label>`).join('')}
+      <label class="opt"><input type="radio" name="o_${q.id}" value="Decide later"><span><b>Decide later</b>${q.ifLater?`<span class="meta">${esc(q.ifLater)}</span>`:''}</span></label></div>` : '';
+  return `${pick}<textarea class="in" id="ans_${q.id}" placeholder="${o.length?'Or write your own answer, or add to the one you picked (optional)':'Your answer'}"></textarea>
+    <div class="row"><button class="btn sand sm" onclick="answer('${q.id}')">Send answer</button></div>`;
+}
 function questionItem(q){
   return `<div class="item"><div class="row"><span class="pill q">Question</span><span class="meta">${esc(q.actor)} · ${esc(projName(q.projectId))} · ${ago(q.createdAt)}</span></div>
-    <div class="bd">${esc(q.body)}</div>
-    <textarea class="in" id="ans_${q.id}" placeholder="Your answer"></textarea>
-    <div class="row"><button class="btn sand sm" onclick="answer('${q.id}')">Send answer</button></div></div>`;
+    <div class="bd">${esc(shapeQ(q).body)}</div>
+    ${answerBox(q)}</div>`;
 }
 function checkItem(t){
   const stale = isStale(t);
@@ -855,10 +884,10 @@ function noteRow(n){
   const receipts = [n.seenAt?`${q?'Answer seen':'Seen'} ${fmt(n.seenAt)}`:'', n.resolvedAt&&n.status!=='open'?`${n.status[0].toUpperCase()+n.status.slice(1)} ${fmt(n.resolvedAt)}`:''].filter(Boolean).join(' · ');
   return `<div class="note ${q?'isq':''}">
     <div class="row"><span class="pill">${esc(n.kind)}</span>${st}<span class="meta" style="margin-left:auto">${q?esc(n.actor):'You'} · ${ago(n.createdAt)}</span></div>
-    <div class="bd">${esc(n.body)}</div>
+    <div class="bd">${esc(n.kind==='question'?shapeQ(n).body:n.body)}</div>
     ${n.response?`<div class="resp"><span class="meta">${q?'You':'Agent'}:</span> ${esc(n.response)}</div>`:''}
     ${receipts?`<div class="meta">${esc(receipts)}</div>`:''}
-    ${q&&n.status==='open'?`<textarea class="in" id="ans_${n.id}" placeholder="Your answer"></textarea><div class="row"><button class="btn sand sm" onclick="answer('${n.id}')">Send answer</button></div>`:''}
+    ${q&&n.status==='open'?answerBox(n):''}
     ${!q&&n.status==='open'?`<div class="row"><button class="btn ghost sm" onclick="foldNote('${n.id}')">Mark folded</button><button class="btn ghost sm" onclick="delNote('${n.id}')">Withdraw</button></div>`:''}
   </div>`;
 }
@@ -1138,9 +1167,12 @@ async function addNote(pid){
   if (await api('POST',`/api/projects/${pid}/notes`,{kind:noteKind,body:b})) toast(noteKind==='directive'?'Directive sent to agents':'Note added'); else el.value=b;
 }
 async function answer(id){
-  const el=$('#ans_'+id), v=el.value.trim(); if(!v) return el.focus();
+  const el=$('#ans_'+id), typed=el.value.trim();
+  const sel=document.querySelector('input[name="o_'+id+'"]:checked');
+  const v = sel ? (typed ? sel.value+' (and: '+typed+')' : sel.value) : typed;
+  if(!v) return el.focus();
   el.value=''; el.blur();
-  if (await api('PATCH','/api/notes/'+id,{status:'answered',response:v})) toast('Answer sent'); else el.value=v;
+  if (await api('PATCH','/api/notes/'+id,{status:'answered',response:v})) toast('Answer sent'); else el.value=typed;
 }
 const foldNote = id => api('PATCH','/api/notes/'+id,{status:'folded',response:'Marked done by you'});
 const delNote = id => api('PATCH','/api/notes/'+id,{status:'withdrawn'});

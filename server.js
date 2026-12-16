@@ -217,6 +217,17 @@ function notifyStatus(t, actor) {
   notify(t.status === 'review' ? `CoLoop: "${t.title}" is ready for your check (${p.name}).` : `CoLoop: "${t.title}" is blocked (${p.name}).`);
 }
 
+/* Questions can come with ready-made answers so the owner picks instead of typing. */
+function cleanChoices(b) {
+  const opts = (Array.isArray(b.options) ? b.options : []).slice(0, 4).map((o) => {
+    const x = typeof o === 'string' ? { label: o } : o || {};
+    return { label: String(x.label || '').trim().slice(0, 200), detail: String(x.detail || '').trim().slice(0, 400) };
+  }).filter((o) => o.label);
+  if (!opts.length) return {};
+  const rec = String(b.recommended || '').trim().toLowerCase();
+  const hit = opts.find((o) => o.label.toLowerCase() === rec);
+  return { options: opts, recommended: hit ? hit.label : '', ifLater: String(b.if_later || '').trim().slice(0, 300) };
+}
 /* Plain-words rule: agents may not add a task without a Detail the owner can read. */
 const NEEDS_DETAIL = 'Every task needs a detail: one to three short, plain sentences saying what it is and why it matters, with no file names or commit ids. Add it and try again.';
 function detailRefusal(list, actor) {
@@ -833,6 +844,7 @@ const routes = [
     if (kind !== 'question') { const no = locked(p, actor); if (no) return no; }
     const n = { id: id('n'), projectId: p.id, kind, from, actor: actor === 'me' ? from : actor, body: String(b.body || ''),
       status: 'open', response: '', createdAt: now(), resolvedAt: null, seenAt: null };
+    if (kind === 'question') Object.assign(n, cleanChoices(b));
     db.notes.push(n);
     log(p.id, n.actor, from === 'me' ? `left a ${n.kind}` : 'asked you a question');
     if (from === 'agent' && kind === 'question') notify(`CoLoop: ${n.actor} asks about ${p.name}: ${n.body}`);

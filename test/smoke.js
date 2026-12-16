@@ -294,6 +294,14 @@ const json = (r) => { assert.ok(!r.isError, r.content[0].text); return JSON.pars
   [s, b] = await api('PATCH', `/api/tasks/${fg}`, { ownerGate: false }); assert.equal(b.ownerGate, false, 'the owner can unflag');
   [s] = await api('PATCH', `/api/tasks/${fg}`, { actor: 'Smoke', status: 'doing' }); assert.equal(s, 200, 'an unflagged task is open to agents');
   await api('POST', '/api/settings', { approval: { planStart: 'hands-on' } });
+  // Questions can carry pick-able options with a recommendation; junk is trimmed and an unknown recommendation is dropped.
+  const qa = json(await tool('ask_owner', { project_id: pid, question: 'Which one?', options: [{ label: 'Do A', detail: 'quick' }, { label: 'Do B' }, { label: '  ' }], recommended: 'Do A', if_later: 'Nothing waits' }));
+  assert.equal(qa.options.length, 2); assert.equal(qa.recommended, 'Do A'); assert.equal(qa.ifLater, 'Nothing waits');
+  const qb = json(await tool('ask_owner', { project_id: pid, question: 'Which two?', options: ['X', 'Y'], recommended: 'Z' }));
+  assert.equal(qb.options[0].label, 'X'); assert.equal(qb.recommended, '');
+  const qc = json(await tool('ask_owner', { project_id: pid, question: 'Plain?' }));
+  assert.equal(qc.options, undefined);
+
   // Plain Detail: agents may not add a task, or blank a Detail, without a readable explanation. The owner is not held to it.
   [, b] = await api('POST', '/api/projects', { name: 'Detail', folder: 'C:/detail' });
   const dp = b.project.id;
