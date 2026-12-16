@@ -294,6 +294,15 @@ const json = (r) => { assert.ok(!r.isError, r.content[0].text); return JSON.pars
   [s, b] = await api('PATCH', `/api/tasks/${fg}`, { ownerGate: false }); assert.equal(b.ownerGate, false, 'the owner can unflag');
   [s] = await api('PATCH', `/api/tasks/${fg}`, { actor: 'Smoke', status: 'doing' }); assert.equal(s, 200, 'an unflagged task is open to agents');
   await api('POST', '/api/settings', { approval: { planStart: 'hands-on' } });
+  // Plain Detail: agents may not add a task, or blank a Detail, without a readable explanation. The owner is not held to it.
+  [, b] = await api('POST', '/api/projects', { name: 'Detail', folder: 'C:/detail' });
+  const dp = b.project.id;
+  [s, b] = await api('POST', `/api/projects/${dp}/tasks`, { actor: 'Smoke', tasks: [{ title: 'Has none' }] }); assert.equal(s, 400); assert.ok(b.error.includes('needs a detail'), 'agent task without Detail is refused');
+  [s] = await api('POST', `/api/projects/${dp}/tasks`, { actor: 'Smoke', tasks: [{ title: 'Blank', detail: '   ' }] }); assert.equal(s, 400, 'whitespace is not a Detail');
+  [s] = await api('POST', '/api/projects', { actor: 'Smoke', name: 'NoDetail', tasks: [{ title: 'X' }] }); assert.equal(s, 400, 'create_project tasks need a Detail');
+  [s, b] = await api('POST', `/api/projects/${dp}/tasks`, { actor: 'Smoke', tasks: [{ title: 'Fine', detail: 'Adds a simple login page so you can sign in.' }] }); assert.equal(s, 201);
+  [s] = await api('PATCH', `/api/tasks/${b[0].id}`, { actor: 'Smoke', detail: '' }); assert.equal(s, 400, 'agent cannot blank a Detail');
+  [s] = await api('POST', `/api/projects/${dp}/tasks`, { tasks: [{ title: 'Owner adds' }] }); assert.equal(s, 201, 'the owner may add a task with no Detail');
   // The auditor gets the plan, the repo map and per-task files.
   [, b] = await api('POST', '/api/audits', { projectId: pp, taskId: pt, auditor: 'Codex' });
   const pa = json(await tool('get_audit_request', { audit_id: b.id }));

@@ -121,7 +121,7 @@ const tools = {
     },
   },
   add_tasks: {
-    description: 'Add one or more tasks to a project.',
+    description: 'Add one or more tasks to a project. Every task needs a detail: one to three short, plain sentences for a non-technical owner. The board refuses tasks without one.',
     inputSchema: { type: 'object', properties: { project_id: { type: 'string' }, tasks: { type: 'array', items: taskSchema } }, required: ['project_id', 'tasks'] },
     run: (a) => api('POST', `/api/projects/${a.project_id}/tasks`, { tasks: a.tasks.map(toApi) }),
   },
@@ -201,7 +201,8 @@ const INSTRUCTIONS = `CoLoop is the owner's project board. Keep it current as yo
 12. Project map (optional): if the Floorplan skill is available in your agent, run it once after set_plan so the project has a map, and refresh it after you finish a task. If the project folder has a floorplan/ folder, CoLoop imports its plan, questions and recent work by itself, so do not copy them in by hand. If Floorplan is not available, carry on without it: CoLoop draws a simple map from your repo map.
 12. Keep the board and the project's own progress file (PROGRESS.md or similar) in step. At the start of a session compare them and fix any drift before new work. Tick a task in both at the same moment. When the plan changes, update it with set_plan and edit the tasks to match.
 13. Clean stopping points: when a slice, stage or phase is finished and tested, above all after a long session, stop before starting the next one, even in an automatic mode. Finish the bookkeeping, then give the owner a short plain reflection: what now works, how it was checked, what is not done or not proven, choices they may want to change, and what comes next. Invite questions and tweaks, and recommend a fresh session. In an unattended session, post the reflection with post_update and stop. Do not do this mid-task or after small edits.
-14. When you hand work to a fresh session, put the project id, the milestone id and the next task ids in the handover, and tell the new session to start with list_projects and get_project.`;
+14. When you hand work to a fresh session, put the project id, the milestone id and the next task ids in the handover, and tell the new session to start with list_projects and get_project.
+15. Every task needs a detail, and the board refuses a task without one. Write it for a non-technical owner: one to three short sentences saying what the task is and why it matters, in everyday words. Put file names, commit ids and code terms in files and links, never in the detail. Good: "Adds a simple login page so people can sign in with their email." Bad: "Refactor auth middleware, see a3f9c1e in src/auth.js." Write the review summary in the same plain style.`;
 
 function reply(id, result) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n'); }
 function fail(id, code, message) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }) + '\n'); }

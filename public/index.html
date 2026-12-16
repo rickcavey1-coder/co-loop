@@ -80,6 +80,7 @@ h1 em{font-style:normal;color:var(--sand)}
 .pill{font:11.5px var(--mono);padding:2px 8px;border-radius:20px;border:1px solid var(--line2);color:var(--muted);text-transform:uppercase;letter-spacing:.05em;white-space:nowrap}
 .pill.active{color:var(--green);border-color:rgba(143,191,127,.35)}
 .pill.paused,.pill.high{color:var(--orange);border-color:rgba(255,106,43,.4)}
+.pill.call{color:var(--orange);border-color:rgba(255,106,43,.4);font-weight:600}
 .pill.stale,.pill.blocked{color:var(--red);border-color:rgba(224,104,90,.5)}
 .pill.low{color:var(--dim)}
 .pill.pass{color:var(--green);border-color:rgba(143,191,127,.35)}
@@ -711,7 +712,7 @@ function taskCard(t){
     ${t.status==='doing'?`<div class="pbar" title="${pctOf(t)}% done"><span class="track"><span class="fill" style="width:${pctOf(t)}%"></span></span><span class="pct">${pctOf(t)}%</span></div>`:''}
     ${t.status==='review'?reviewInfo(t):''}
     ${waits.length?`<div class="wait">Waiting on ${esc(waits.map(x=>x.title).join(', '))}</div>`:''}
-    <div class="row">${t.status==='review'?'<span class="pill">to approve</span>':''}${t.priority!=='med'?`<span class="pill ${t.priority}">${t.priority}</span>`:''}${isStale(t)?'<span class="pill stale">stale</span>':''}${auditsOf(t.id).slice(-1).map(auditPill).join('')}${ms?`<span class="meta">${esc(ms.title)}</span>`:''}${(t.files||[]).length?`<span class="meta" title="${esc(t.files.join('\n'))}">${t.files.length} file${t.files.length===1?'':'s'}</span>`:''}<span class="by">${agent?avatar(agent):''}${t.claimedAt&&t.status!=='done'?`<span class="meta" title="Claimed ${fmt(t.claimedAt)}">claimed</span>`:''}</span></div>
+    <div class="row">${t.ownerGate?'<span class="pill call" title="Only you can close this. Agents cannot touch it.">&#128274; Your call</span>':''}${t.status==='review'?'<span class="pill">to approve</span>':''}${t.priority!=='med'?`<span class="pill ${t.priority}">${t.priority}</span>`:''}${isStale(t)?'<span class="pill stale">stale</span>':''}${auditsOf(t.id).slice(-1).map(auditPill).join('')}${ms?`<span class="meta">${esc(ms.title)}</span>`:''}${(t.files||[]).length?`<span class="meta" title="${esc(t.files.join('\n'))}">${t.files.length} file${t.files.length===1?'':'s'}</span>`:''}<span class="by">${agent?avatar(agent):''}${t.claimedAt&&t.status!=='done'?`<span class="meta" title="Claimed ${fmt(t.claimedAt)}">claimed</span>`:''}</span></div>
     ${t.status==='review'?`<div class="row acts">${reviewButtons(t.id)}</div>`:''}
   </div>`;
 }
@@ -1142,6 +1143,7 @@ function editTask(id){
     ${t.status==='review'?`${reviewInfo(t)||'<div class="meta">No summary was added for this review.</div>'}<div class="row">${reviewButtons(id)}</div>`:''}
     ${waits.length?`<div class="wait">Waiting on ${esc(waits.map(x=>x.title).join(', '))}</div>`:''}
     ${t.agent?`<div class="meta">Agent: ${esc(t.agent)}${t.claimedAt?' · claimed '+fmt(t.claimedAt):''}</div>`:''}
+    ${t.ownerGate?'<div class="meta"><span class="pill call">&#128274; Your call</span> Only you can close this. Agents cannot touch it.</div>':''}
     <label>Title<input class="in" id="et_title" value="${esc(t.title)}"></label>
     <label>Detail<textarea class="in" id="et_detail">${esc(t.detail)}</textarea></label>
     ${t.status==='doing'?`<label>Progress <span class="meta" id="et_pv">${pctOf(t)}%</span><input type="range" id="et_prog" min="0" max="100" step="5" value="${pctOf(t)}" oninput="$('#et_pv').textContent=this.value+'%'"></label>`:''}
@@ -1149,6 +1151,7 @@ function editTask(id){
     <label>Priority<select class="in" id="et_pri">${['low','med','high'].map(k=>`<option ${t.priority===k?'selected':''}>${k}</option>`).join('')}</select></label></div>
     ${(p.milestones||[]).length?`<label>Milestone<select class="in" id="et_ms"><option value="">None</option>${p.milestones.map(m=>`<option value="${m.id}" ${t.milestoneId===m.id?'selected':''}>${esc(m.title)}</option>`).join('')}</select></label>`:''}
     <label>Files (one per line, optional)<textarea class="in" id="et_files" rows="2" placeholder="src/api.js">${esc((t.files||[]).join('\n'))}</textarea></label>
+    <label class="check"><input type="checkbox" id="et_gate" ${t.ownerGate?'checked':''}> Your call: only I can close this</label>
     ${others.length?`<label>Waits on</label><div class="deps">${others.map(x=>`<label class="check"><input type="checkbox" name="dep" value="${x.id}" ${t.blockedBy.includes(x.id)?'checked':''}> ${esc(x.title)}</label>`).join('')}</div>`:''}
     ${(t.status==='review'||t.status==='done')||auditsOf(id).length?`<div><div class="row"><b style="flex:1">Audits</b>${t.status==='review'||t.status==='done'?`<button class="btn sm" onclick="auditDialog('${t.projectId}','${id}')">Audit</button>`:''}</div>${auditsOf(id).map(auditRow).join('')}</div>`:''}
     ${evs.length?`<div>${evs.map(e=>evRow(e,false)).join('')}</div>`:''}
@@ -1158,6 +1161,7 @@ function editTask(id){
 async function saveTask(id){
   const t = taskById(id);
   const body = {title:$('#et_title').value.trim()||t.title, detail:$('#et_detail').value, status:$('#et_status').value, priority:$('#et_pri').value};
+  body.ownerGate = $('#et_gate').checked;
   if ($('#et_prog')) body.progress = Number($('#et_prog').value);
   if ($('#et_files')) body.files = $('#et_files').value.split('\n').map(x=>x.trim()).filter(Boolean);
   if ($('#et_ms')) body.milestoneId = $('#et_ms').value || null;

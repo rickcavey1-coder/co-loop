@@ -217,6 +217,14 @@ function notifyStatus(t, actor) {
   notify(t.status === 'review' ? `CoLoop: "${t.title}" is ready for your check (${p.name}).` : `CoLoop: "${t.title}" is blocked (${p.name}).`);
 }
 
+/* Plain-words rule: agents may not add a task without a Detail the owner can read. */
+const NEEDS_DETAIL = 'Every task needs a detail: one to three short, plain sentences saying what it is and why it matters, with no file names or commit ids. Add it and try again.';
+function detailRefusal(list, actor) {
+  if (actor === 'me') return null;
+  const bad = list.find((t) => !String((t && t.detail) || '').trim());
+  return bad ? [400, { error: `${NEEDS_DETAIL} Task: "${String(bad.title || 'Untitled task').slice(0, 80)}"` }] : null;
+}
+const FP_DETAIL = 'Came from your project map. The agent will explain it in plain words when it picks it up.';
 const clampPct = (v) => Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
 function addTask(projectId, t, actor) {
   const task = {
@@ -376,8 +384,8 @@ function syncFloorplan(p) {
     ms = p.milestones.find((m) => m.title === 'From the map');
     if (!ms) { ms = { id: id('m'), title: 'From the map', order: p.milestones.reduce((a, x) => Math.max(a, x.order), 0) + 1 }; p.milestones.push(ms); }
   }
-  for (const t of tasks) { addTask(p.id, { title: t.title, detail: t.detail, files: t.files, milestoneId: ms.id }, actor); p.floorplan.keys.push(t.key); added++; }
-  for (const g of gates) { addTask(p.id, { title: g.title, detail: g.detail, ownerGate: true, priority: 'high' }, actor); p.floorplan.keys.push(g.key); added++; }
+  for (const t of tasks) { addTask(p.id, { title: t.title, detail: t.detail || FP_DETAIL, files: t.files, milestoneId: ms.id }, actor); p.floorplan.keys.push(t.key); added++; }
+  for (const g of gates) { addTask(p.id, { title: g.title, detail: g.detail || FP_DETAIL, ownerGate: true, priority: 'high' }, actor); p.floorplan.keys.push(g.key); added++; }
   for (const q of qs) {
     db.notes.push({ id: id('n'), projectId: p.id, kind: 'question', from: 'agent', actor, body: q.body, status: 'open', response: '', createdAt: now(), resolvedAt: null, seenAt: null });
     p.floorplan.keys.push(q.key); added++;
@@ -579,6 +587,7 @@ const routes = [
     const p = { id: id('p'), name: String(b.name || 'New project'), goal: b.goal || '', folder: b.folder || '', status: 'active',
       priority: PRIORITIES.includes(b.priority) ? b.priority : 'med', createdBy: actor, createdAt: now(), updatedAt: now(),
       milestones: [], lastAgentAt: actor === 'me' ? null : now(), deletedAt: null };
+    const noDetail = detailRefusal(Array.isArray(b.tasks) ? b.tasks : [], actor); if (noDetail) return noDetail;
     db.projects.push(p);
     log(p.id, actor, `started the project "${p.name}"`);
     (b.tasks || []).forEach((t) => addTask(p.id, { ...t, milestoneId: null, blockedBy: [] }, actor));
@@ -700,6 +709,7 @@ const routes = [
     const no = locked(p, actor); if (no) return no;
     const list = Array.isArray(b.tasks) ? b.tasks : [b];
     for (const t of list) { const bad = checkRefs(p.id, t); if (bad) return [400, { error: bad }]; }
+    const noDetail = detailRefusal(list, actor); if (noDetail) return noDetail;
     const made = list.map((t) => addTask(p.id, t, actor));
     log(p.id, actor, made.length === 1 ? `added the task "${made[0].title}"` : `added ${made.length} tasks`);
     touch(p.id);
@@ -714,6 +724,7 @@ const routes = [
     if (actor !== 'me' && t.ownerGate) return gateRefusal(t);
     const bad = checkRefs(p.id, b, t.id);
     if (bad) return [400, { error: bad }];
+    if (actor !== 'me' && b.detail !== undefined && !String(b.detail).trim()) return [400, { error: NEEDS_DETAIL }];
     let gateNote = '';
     if (actor !== 'me' && b.status && b.status !== t.status) {
       if (b.status === 'doing' && planBlocksWork(p)) return [409, { error: approvalHint(p).message }];
